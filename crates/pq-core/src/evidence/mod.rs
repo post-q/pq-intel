@@ -15,7 +15,7 @@
 //!   permit; otherwise it collects synchronously.
 //! - **Single-flight.** Concurrent identical requests share one in-flight
 //!   collection.
-//! - **Artifacts** are SHA-256-content-addressed (of the original
+//! - **Artifacts** are BLAKE3-content-addressed (of the original
 //!   uncompressed bytes), Zstandard-compressed, deduplicated globally, and
 //!   written crash-safely (temp → verify → publish → catalog).
 //! - **Canonical identity.** Collection keys are versioned SHA-256 hashes of

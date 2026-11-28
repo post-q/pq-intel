@@ -12,7 +12,7 @@
 //! changing canonicalization yields new identities rather than silently
 //! aliasing old data.
 
-use sha2::{Digest, Sha256};
+use blake3::Hasher;
 use std::borrow::Cow;
 use std::fmt;
 
@@ -206,12 +206,12 @@ impl CanonicalWriter {
     }
 
     fn finish(self) -> [u8; 32] {
-        let mut hasher = Sha256::new();
+        let mut hasher = Hasher::new();
         // Domain-separate: hash the length first so different canonical forms
         // cannot collide by concatenation.
-        hasher.update((self.buf.len() as u64).to_le_bytes());
+        hasher.update(&(self.buf.len() as u64).to_le_bytes());
         hasher.update(&self.buf);
-        hasher.finalize().into()
+        *hasher.finalize().as_bytes()
     }
 }
 

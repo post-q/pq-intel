@@ -276,12 +276,8 @@ impl CollectionRequest for HttpRequest_ {
         w.str_field("url", &self.url);
         w.pair_list_field("headers", &self.headers);
         match &self.body {
-            Some(b) => w.bytes_field("body_sha256", &{
-                use sha2::{Digest, Sha256};
-                let d: [u8; 32] = Sha256::digest(b).into();
-                d
-            }),
-            None => w.opt_bytes_field("body_sha256", None),
+            Some(b) => w.bytes_field("body_hash", &*blake3::hash(b).as_bytes()),
+            None => w.opt_bytes_field("body_hash", None),
         }
         // secrets deliberately never written
     }
@@ -290,9 +286,8 @@ impl CollectionRequest for HttpRequest_ {
             "method": self.method.as_str(),
             "url": self.url,
             "headers": self.headers,
-            "body_sha256": self.body.as_ref().map(|b| crate::evidence::key::hex(&{
-                use sha2::{Digest, Sha256};
-                Sha256::digest(b)
+            "body_hash": self.body.as_ref().map(|b| crate::evidence::key::hex(&{
+                *blake3::hash(b).as_bytes()
             })),
         })
     }

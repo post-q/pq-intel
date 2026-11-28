@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS idx_observations_scan ON observations(scan_id);
 
 CREATE TABLE IF NOT EXISTS artifacts (
     id                INTEGER PRIMARY KEY,
-    hash              BLOB NOT NULL UNIQUE CHECK (length(hash) = 32),  -- SHA-256 of the ORIGINAL uncompressed bytes
+    hash              BLOB NOT NULL UNIQUE CHECK (length(hash) = 32),  -- BLAKE3 of the ORIGINAL uncompressed bytes
     size_uncompressed INTEGER NOT NULL,
     compression       TEXT NOT NULL DEFAULT 'zstd' CHECK (compression IN ('zstd', 'none')),
     content_type      TEXT NOT NULL,
