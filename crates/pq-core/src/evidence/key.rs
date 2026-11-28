@@ -1,6 +1,6 @@
 //! Canonical collection identity.
 //!
-//! A [`CollectionKey`] is a SHA-256 over a deterministic, versioned canonical
+//! A [`CollectionKey`] is a BLAKE3 over a deterministic, versioned canonical
 //! representation of a collection request. Equivalent requests (e.g. the same
 //! DNS name differing only in letter case, or the same URL differing only in
 //! default port) produce the same key; any parameter that affects the response
@@ -19,9 +19,9 @@ use std::fmt;
 /// Version of the canonicalization scheme. Bump (and re-verify equivalence
 /// tests) whenever canonical field encodings change meaning; old keys in the
 /// store keep their identities.
-pub const CANONICALIZATION_VERSION: u32 = 1;
+pub const CANONICALIZATION_VERSION: u32 = 2;
 
-/// SHA-256 content hash of a canonicalized collection request.
+/// BLAKE3 content hash of a canonicalized collection request.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct CollectionKey(pub(crate) [u8; 32]);
 
@@ -87,7 +87,7 @@ pub trait CollectionRequest: Send + Sync + 'static {
     /// writer is authoritative; this projection never feeds the key.
     fn stored_params(&self) -> serde_json::Value;
 
-    /// The collection identity: SHA-256 over the versioned canonical form.
+    /// The collection identity: BLAKE3 over the versioned canonical form.
     fn key(&self) -> CollectionKey
     where
         Self: Sized,

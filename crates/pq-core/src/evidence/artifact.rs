@@ -1,8 +1,8 @@
 //! Artifact storage: raw evidence (HTML, JSON responses, certificate DER)
-//! preserved verbatim as compressed, SHA-256-content-addressed files,
+//! preserved verbatim as compressed, BLAKE3-content-addressed files,
 //! deduplicated globally.
 //!
-//! Identity is the SHA-256 of the *original uncompressed bytes*; compression
+//! Identity is the BLAKE3 of the *original uncompressed bytes*; compression
 //! (Zstandard) is metadata stored in the catalog. The [`ArtifactStore`] trait
 //! is the seam for future backends (SQLite-blob, packed, object); v1 ships
 //! the filesystem backend.
@@ -15,9 +15,9 @@
 //! silent corruption.
 
 use crate::evidence::error::{Error, Result};
+use crate::evidence::digest32;
 use crate::evidence::observation::{ArtifactMeta, Compression};
 use rusqlite::{Connection, OptionalExtension};
-use blake3;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -83,7 +83,7 @@ impl FsArtifactStore {
             Compression::Zstd => zstd::stream::decode_all(&readback[..])?,
             Compression::None => readback,
         };
-        let digest: [u8; 32] = *blake3::hash(&verified).as_bytes();
+        let digest: [u8; 32] = digest32(&verified);
         if &digest != hash {
             let _ = std::fs::remove_file(&tmp);
             return Err(Error::ArtifactHashMismatch {
@@ -115,7 +115,7 @@ fn nanos() -> u128 {
 
 impl ArtifactStore for FsArtifactStore {
     fn put(&self, content: &[u8], content_type: &str) -> Result<ArtifactMeta> {
-        let hash: [u8; 32] = *blake3::hash(content).as_bytes();
+        let hash: [u8; 32] = digest32(content);
         // Dedup: catalog row present AND file on disk → done.
         if let Some(existing) = self.meta(&hash)? {
             if self.path_for(&hash, existing.compression).exists() {

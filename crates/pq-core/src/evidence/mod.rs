@@ -18,7 +18,7 @@
 //! - **Artifacts** are BLAKE3-content-addressed (of the original
 //!   uncompressed bytes), Zstandard-compressed, deduplicated globally, and
 //!   written crash-safely (temp → verify → publish → catalog).
-//! - **Canonical identity.** Collection keys are versioned SHA-256 hashes of
+//! - **Canonical identity.** Collection keys are versioned BLAKE3 hashes of
 //!   a canonical request form; equivalent requests deduplicate, differing
 //!   parameters never collide, secrets never enter keys or stored params.
 //! - **Scans** record exactly which observations each run consumed, with a
@@ -74,6 +74,12 @@ pub fn default_dir() -> Result<std::path::PathBuf> {
             Ok(std::path::PathBuf::from(home).join(".local/share/pq-intel"))
         }
     }
+}
+
+/// One-shot BLAKE3 digest — the single content/identity hashing idiom of
+/// the evidence plane (artifact files, bundle integrity, params digests).
+pub fn digest32(bytes: &[u8]) -> [u8; 32] {
+    *blake3::hash(bytes).as_bytes()
 }
 
 /// Convenience: variant re-exports used in match arms.

@@ -9,6 +9,7 @@
 //! re-download.
 
 use crate::evidence::collector::{CollectionError, Collector};
+use crate::evidence::digest32;
 use crate::evidence::error::Result;
 use crate::evidence::http::{HttpExecError, HttpExecutor, HttpMethod, HttpRequest};
 use crate::evidence::key::{CanonicalWriter, CollectionRequest, canonical_url};
@@ -276,7 +277,7 @@ impl CollectionRequest for HttpRequest_ {
         w.str_field("url", &self.url);
         w.pair_list_field("headers", &self.headers);
         match &self.body {
-            Some(b) => w.bytes_field("body_hash", &*blake3::hash(b).as_bytes()),
+            Some(b) => w.bytes_field("body_hash", &digest32(b)),
             None => w.opt_bytes_field("body_hash", None),
         }
         // secrets deliberately never written
@@ -286,9 +287,7 @@ impl CollectionRequest for HttpRequest_ {
             "method": self.method.as_str(),
             "url": self.url,
             "headers": self.headers,
-            "body_hash": self.body.as_ref().map(|b| crate::evidence::key::hex(&{
-                *blake3::hash(b).as_bytes()
-            })),
+            "body_hash": self.body.as_ref().map(|b| crate::evidence::key::hex(&digest32(b))),
         })
     }
 }
