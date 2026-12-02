@@ -70,6 +70,12 @@ impl Store {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.busy_timeout(opts.busy_timeout)?;
         schema::migrate(&conn)?;
+        // Refresh the query planner's statistics (sqlite_stat1). The
+        // per-task fact queries join collections→observations→scans per
+        // task; without stats SQLite walks collections(kind) first (~1500
+        // collections) instead of scans(task_id) (~20), and the hub status
+        // screen ran ~25x slower than it should (fleet, 2026-12-02).
+        conn.execute_batch("PRAGMA optimize;")?;
         let conn = Mutex::new(conn);
         let artifacts = FsArtifactStore::new(
             data_dir.join("artifacts"),
