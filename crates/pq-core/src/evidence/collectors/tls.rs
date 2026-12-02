@@ -157,8 +157,12 @@ pub fn session_from_metadata(metadata: &serde_json::Value) -> Result<TlsSessionF
 
 fn map_connect_error(e: TlsConnectError) -> CollectionError {
     match e {
-        TlsConnectError::Timeout(d) => CollectionError::Timeout {
-            native: Some(format!("timed out after {d:?}")),
+        TlsConnectError::Timeout { budget, tried } => CollectionError::Timeout {
+            native: Some(if tried > 1 {
+                format!("timed out after {budget:?} across {tried} addresses")
+            } else {
+                format!("timed out after {budget:?}")
+            }),
         },
         // A failed DNS resolution of the target is "unknown" (the DNS
         // collector records the actual state as its own observation), never

@@ -103,7 +103,18 @@ pub struct UreqExecutor {
 impl UreqExecutor {
     pub fn new() -> Self {
         Self {
-            agent: ureq::AgentBuilder::new().redirects(10).build(),
+            agent: ureq::AgentBuilder::new()
+                .redirects(10)
+                // A named agent in the target's HTTP logs: the fleet is a
+                // legitimate, attestable monitor, not anonymous scripted
+                // tooling (a library-default UA reads as a scanner to a
+                // SIEM). The owner can identify and allowlist it.
+                .user_agent(concat!(
+                    "pq-evidence/",
+                    env!("CARGO_PKG_VERSION"),
+                    " (evidence collector; contact: fleet operator)"
+                ))
+                .build(),
         }
     }
 }

@@ -52,8 +52,18 @@ pub struct TlsSessionFacts {
 
 #[derive(Debug, thiserror::Error)]
 pub enum TlsConnectError {
-    #[error("timed out after {0:?}")]
-    Timeout(Duration),
+    #[error("timed out after {budget:?}{suffix}", suffix = self.addr_suffix())]
+    Timeout {
+        /// The whole connect budget for the kind, shared across the
+        /// address list - not per address. A 3-record round-robin host
+        /// that answers nothing costs the policy timeout once, not
+        /// once per record (fleet, 2026-12-02: a black-hole host with
+        /// 4 addresses sat 40s in this loop and reported "10s").
+        budget: Duration,
+        /// How many addresses the budget was spent on (1 = a
+        /// single-socket phase after connect).
+        tried: usize,
+    },
     #[error("dns resolution failed: {0}")]
     Dns(String),
     /// The host answered and refused the connection: nothing listens on
@@ -68,6 +78,19 @@ pub enum TlsConnectError {
         alert: Option<String>,
         message: String,
     },
+}
+
+impl TlsConnectError {
+    /// The honest suffix: the address count only when the budget was
+    /// shared across a list.
+    fn addr_suffix(&self) -> String {
+        match self {
+            TlsConnectError::Timeout { tried, .. } if *tried > 1 => {
+                format!(" across {tried} addresses")
+            }
+            _ => String::new(),
+        }
+    }
 }
 
 /// Blocking TLS connector seam.
@@ -216,7 +239,10 @@ impl RustlsConnector {
         let mut stream = rustls::StreamOwned::new(conn, sock);
         let io_err = |e: std::io::Error| match e.kind() {
             std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
-                TlsConnectError::Timeout(self.timeout)
+                TlsConnectError::Timeout {
+                    budget: self.timeout,
+                    tried: 1,
+                }
             }
             _ => TlsConnectError::Connection(e.to_string()),
         };
@@ -282,8 +308,20 @@ impl TlsConnector for RustlsConnector {
         let mut last_err = None;
         let mut sock = None;
         let mut all_refused = true;
+        // One budget for the WHOLE list, not per address: a black-hole
+        // round-robin (fleet, 2026-12-02: 4 addresses x 10s each) must
+        // cost the policy timeout once. A refused address (RST) still
+        // stops early; a hung one spends the remainder and the loop
+        // stops when the budget is gone.
+        let deadline = std::time::Instant::now() + self.timeout;
+        let mut tried = 0usize;
         for addr in addr_iter {
-            match TcpStream::connect_timeout(&addr, self.timeout) {
+            let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now())
+            else {
+                break;
+            };
+            tried += 1;
+            match TcpStream::connect_timeout(&addr, remaining) {
                 Ok(s) => {
                     sock = Some(s);
                     break;
@@ -298,7 +336,10 @@ impl TlsConnector for RustlsConnector {
         }
         let mut sock = sock.ok_or_else(|| match last_err {
             Some(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-                TlsConnectError::Timeout(self.timeout)
+                TlsConnectError::Timeout {
+                    budget: self.timeout,
+                    tried,
+                }
             }
             // Every attempted address refused: the endpoint answered -
             // nothing listens. Any other error leaves the kind unknown.
@@ -320,7 +361,10 @@ impl TlsConnector for RustlsConnector {
 
         let io_err = |e: std::io::Error| match e.kind() {
             std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock => {
-                TlsConnectError::Timeout(self.timeout)
+                TlsConnectError::Timeout {
+                    budget: self.timeout,
+                    tried: 1,
+                }
             }
             _ => TlsConnectError::Connection(e.to_string()),
         };
