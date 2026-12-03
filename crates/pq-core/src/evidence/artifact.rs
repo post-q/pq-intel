@@ -233,7 +233,6 @@ fn meta_from_row(row: Option<(Vec<u8>, i64, String, String)>) -> Option<Artifact
         }
     })
 }
-}
 
 #[cfg(test)]
 mod tests {
