@@ -7,6 +7,14 @@
 //! is the seam for future backends (SQLite-blob, packed, object); v1 ships
 //! the filesystem backend.
 //!
+//! Layout (ruled 2026-12-02): files live under their capture day,
+//! `<root>/YYYY/MM/DD/<64 hex>[.zst]`, UTC — a day, month, or year of
+//! evidence is a directory copy, no index walk. The day comes from the
+//! catalog row's `created_at` (first storage wins: a re-encountered hash
+//! dedups into its original day). The former `<2 hex>/<62 hex>` shard
+//! layout is not migrated: pre-cutover rows surface
+//! [`Error::ArtifactFileMissing`] on read — orphaned by ruling.
+//!
 //! Crash safety: write to temp → verify hash → atomically publish (rename) →
 //! commit the DB reference. An interruption before the DB commit leaves an
 //! orphan file (tolerated; GC is out of scope). An interruption mid-temp-file
@@ -44,9 +52,9 @@ impl FsArtifactStore {
         Self { root, conn }
     }
 
-    fn path_for(&self, hash: &[u8; 32], compression: Compression) -> PathBuf {
+    fn path_for(&self, hash: &[u8; 32], compression: Compression, created_at: i64) -> PathBuf {
         let hexed = crate::evidence::key::hex(hash);
-        let mut p = self.root.join(&hexed[..2]);
+        let mut p = self.root.join(day_dir(created_at));
         p.push(match compression {
             Compression::Zstd => format!("{hexed}.zst"),
             Compression::None => hexed,
@@ -54,17 +62,17 @@ impl FsArtifactStore {
         p
     }
 
-    /// Publish content to its final path if not already present. Returns the
-    /// path. Crash-safe: temp file → verify → atomic rename.
+    /// Publish content to its final path. Crash-safe: temp file → verify →
+    /// atomic rename. `final_path` is the caller's derived day-shard path.
     fn publish_file(
         &self,
         hash: &[u8; 32],
         content: &[u8],
         compression: Compression,
-    ) -> Result<PathBuf> {
-        let final_path = self.path_for(hash, compression);
+        final_path: &Path,
+    ) -> Result<()> {
         if final_path.exists() {
-            return Ok(final_path);
+            return Ok(());
         }
         let tmp_dir = self.root.join("tmp");
         std::fs::create_dir_all(&tmp_dir)?;
@@ -94,15 +102,28 @@ impl FsArtifactStore {
         if let Some(parent) = final_path.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        match std::fs::rename(&tmp, &final_path) {
-            Ok(()) => Ok(final_path),
+        match std::fs::rename(&tmp, final_path) {
+            Ok(()) => Ok(()),
             // Lost a race with a concurrent publish of the same content.
             Err(_) if final_path.exists() => {
                 let _ = std::fs::remove_file(&tmp);
-                Ok(final_path)
+                Ok(())
             }
             Err(e) => Err(e.into()),
         }
+    }
+
+    /// The catalog row with its `created_at` (nanos) - the day the content
+    /// was first stored. Writer and reader derive the path from the row,
+    /// never from the clock at hand.
+    fn catalog_entry(&self, hash: &[u8; 32]) -> Result<Option<(ArtifactMeta, i64)>> {
+        let conn = self.conn.lock().expect("artifact catalog mutex");
+        catalog_entry_impl(&conn, hash)
+    }
+
+    /// Test/inspection helper: the artifacts root directory.
+    pub fn root(&self) -> &Path {
+        &self.root
     }
 }
 
@@ -116,18 +137,23 @@ fn nanos() -> u128 {
 impl ArtifactStore for FsArtifactStore {
     fn put(&self, content: &[u8], content_type: &str) -> Result<ArtifactMeta> {
         let hash: [u8; 32] = digest32(content);
-        // Dedup: catalog row present AND file on disk → done.
-        if let Some(existing) = self.meta(&hash)? {
-            if self.path_for(&hash, existing.compression).exists() {
+        // Dedup: catalog row present AND file on disk → done. The row's
+        // created_at names the day the content was FIRST stored - a
+        // re-encounter never moves it.
+        if let Some((existing, created_at)) = self.catalog_entry(&hash)? {
+            let path = self.path_for(&hash, existing.compression, created_at);
+            if path.exists() {
                 return Ok(existing);
             }
-            // Catalog row without file: re-publish the file below.
-            self.publish_file(&hash, content, existing.compression)?;
+            // Catalog row without file: re-publish under the row's day.
+            self.publish_file(&hash, content, existing.compression, &path)?;
             return Ok(existing);
         }
         let compression = Compression::Zstd;
-        self.publish_file(&hash, content, compression)?;
-        // 4. commit DB reference
+        let created_at = nanos() as i64;
+        let path = self.path_for(&hash, compression, created_at);
+        self.publish_file(&hash, content, compression, &path)?;
+        // 4. commit DB reference (the same created_at the path derives from)
         let conn = self.conn.lock().expect("artifact catalog mutex");
         conn.execute(
             "INSERT OR IGNORE INTO artifacts (hash, size_uncompressed, compression, content_type, created_at)
@@ -137,25 +163,18 @@ impl ArtifactStore for FsArtifactStore {
                 content.len() as i64,
                 compression.as_str(),
                 content_type,
-                nanos() as i64
+                created_at
             ],
         )?;
-        let row: Option<(Vec<u8>, i64, String, String)> = conn
-            .query_row(
-                "SELECT hash, size_uncompressed, compression, content_type FROM artifacts WHERE hash = ?1",
-                rusqlite::params![hash.as_slice()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?;
         drop(conn);
-        meta_from_row(row).ok_or_else(|| Error::Misuse("artifact row vanished after insert".into()))
+        Ok(self.catalog_entry(&hash)?.expect("row inserted above").0)
     }
 
     fn get(&self, hash: &[u8; 32]) -> Result<Option<Vec<u8>>> {
-        let Some(meta) = self.meta(hash)? else {
+        let Some((meta, created_at)) = self.catalog_entry(hash)? else {
             return Ok(None);
         };
-        let path = self.path_for(hash, meta.compression);
+        let path = self.path_for(hash, meta.compression, created_at);
         if !path.exists() {
             return Err(Error::ArtifactFileMissing(crate::evidence::key::hex(hash)));
         }
@@ -168,23 +187,42 @@ impl ArtifactStore for FsArtifactStore {
     }
 
     fn meta(&self, hash: &[u8; 32]) -> Result<Option<ArtifactMeta>> {
-        let conn = self.conn.lock().expect("artifact catalog mutex");
-        let row: Option<(Vec<u8>, i64, String, String)> = conn
-            .query_row(
-                "SELECT hash, size_uncompressed, compression, content_type FROM artifacts WHERE hash = ?1",
-                rusqlite::params![hash.as_slice()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-            )
-            .optional()?;
-        drop(conn);
-        Ok(meta_from_row(row))
+        Ok(self.catalog_entry(hash)?.map(|(meta, _)| meta))
     }
 }
 
+/// The catalog row with its `created_at` (nanos) - the day the content was
+/// first stored. The path derives from it, so writer and reader share one
+/// source of truth: the row, never the clock at read time.
+fn catalog_entry_impl(
+    conn: &Connection,
+    hash: &[u8; 32],
+) -> Result<Option<(ArtifactMeta, i64)>> {
+    let row: Option<(Vec<u8>, i64, String, String, i64)> = conn
+        .query_row(
+            "SELECT hash, size_uncompressed, compression, content_type, created_at
+             FROM artifacts WHERE hash = ?1",
+            rusqlite::params![hash.as_slice()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        )
+        .optional()?;
+    Ok(row.map(|(hash, size, compression, content_type, created_at)| {
 fn meta_from_row(row: Option<(Vec<u8>, i64, String, String)>) -> Option<ArtifactMeta> {
     row.map(|(hash, size, compression, content_type)| {
         let mut h = [0u8; 32];
         h.copy_from_slice(&hash);
+        (
+            ArtifactMeta {
+                hash: h,
+                size_uncompressed: size as u64,
+                compression: Compression::from_str(&compression)
+                    .ok_or_else(|| Error::ArtifactUnknownCompression(compression.clone()))
+                    .expect("stored artifact with unknown compression"),
+                content_type,
+            },
+            created_at,
+        )
+    }))
         ArtifactMeta {
             hash: h,
             size_uncompressed: size as u64,
@@ -195,12 +233,6 @@ fn meta_from_row(row: Option<(Vec<u8>, i64, String, String)>) -> Option<Artifact
         }
     })
 }
-
-/// Test/inspection helper: the artifacts root directory.
-impl FsArtifactStore {
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
 }
 
 #[cfg(test)]
@@ -224,13 +256,37 @@ mod tests {
         let b = store.put(&content, "text/html").unwrap();
         assert_eq!(a.hash, b.hash);
         let hexed = crate::evidence::key::hex(&a.hash);
-        // One content file on disk for this hash.
-        let shard = store.root().join(&hexed[..2]);
+        // One content file on disk for this hash, under its capture day.
+        let day = chrono::Utc::now().format("%Y/%m/%d").to_string();
+        let shard = store.root().join(&day);
         let entries: Vec<_> = std::fs::read_dir(shard)
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().starts_with(&hexed))
             .collect();
         assert_eq!(entries.len(), 1);
+    }
+
+    #[test]
+    fn artifact_lands_under_its_utc_day_not_a_hash_shard() {
+        // Ruled 2026-12-02: <root>/YYYY/MM/DD/<hash>.zst, UTC - a day of
+        // evidence is a directory copy for backup/archive. The hash-prefix
+        // shard layout is gone (pre-cutover rows orphaned by ruling).
+        let (_dir, store) = setup();
+        let meta = store.put(b"day-sharded evidence", "text/plain").unwrap();
+        let hexed = crate::evidence::key::hex(&meta.hash);
+        let day = chrono::Utc::now().date_naive().format("%Y/%m/%d").to_string();
+        let file = store.root().join(&day).join(format!("{hexed}.zst"));
+        assert!(file.exists(), "expected {}", file.display());
+        assert_eq!(store.get(&meta.hash).unwrap().unwrap(), b"day-sharded evidence");
+        // No 2-hex shard dirs anywhere: only the YYYY tree + tmp.
+        let tops: Vec<String> = std::fs::read_dir(store.root())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            tops.iter().all(|d| d == "tmp" || d.parse::<i32>().map(|y| (2000..3000).contains(&y)).unwrap_or(false)),
+            "no hash-prefix shards among {tops:?}"
+        );
     }
 
     #[test]
