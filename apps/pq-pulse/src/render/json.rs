@@ -23,9 +23,10 @@ struct TlsDto<'a> {
     kx_group: &'a str,
     symmetric_alg: &'a str,
     pq: bool,
-    /// Why a validating client would reject the certificate; omitted
-    /// when the chain is acceptable.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Why a validating client would reject the certificate; `null` when
+    /// the chain is acceptable. Always present, so consumers can tell a
+    /// validated-acceptable chain from reports generated before this
+    /// field existed (where the key is absent).
     cert_issue: Option<&'a str>,
 }
 
