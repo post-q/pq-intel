@@ -261,7 +261,13 @@ impl RdapCollector {
             .collect(
                 &collector,
                 req,
-                crate::evidence::FreshnessRequirement::Cached,
+                // Bootstrap files are effectively immutable: reuse a stored
+                // copy at any age, but collect live when none is stored.
+                // `Cached` would be a store-only read that fails forever
+                // once the stored copy goes stale or is missing (seen as
+                // "IANA bootstrap unavailable", killing the whole RDAP
+                // attribution step).
+                crate::evidence::FreshnessRequirement::MaxAge(std::time::Duration::MAX),
             )
             .map_err(store_to_collection_error)?;
         let observation = outcome.observation.ok_or_else(|| CollectionError::Error {
