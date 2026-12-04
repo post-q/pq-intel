@@ -39,6 +39,9 @@ impl Renderer for TextRenderer {
                 lines.push(row(4, "KX", &session.facts.kx_group));
                 lines.push(row(4, "symmetric", session.facts.symmetric_alg.as_str()));
                 lines.push(row(4, "PQ", pq(session.is_pq())));
+                if let Some(issue) = &session.facts.cert_issue {
+                    lines.push(row(4, "cert", &cert_issue_label(issue)));
+                }
             }
         }
 
@@ -140,6 +143,17 @@ fn pq(pq: bool) -> &'static str {
     if pq { "yes" } else { "no" }
 }
 
+/// Human-readable certificate rejection reason for the text report.
+fn cert_issue_label(issue: &str) -> String {
+    match issue {
+        "name_mismatch" => "name mismatch (browsers reject)".to_string(),
+        "expired" => "expired (browsers reject)".to_string(),
+        "not_valid_yet" => "not valid yet (browsers reject)".to_string(),
+        "untrusted" => "untrusted issuer (browsers reject)".to_string(),
+        _ => "invalid (browsers reject)".to_string(),
+    }
+}
+
 fn provider(infrastructure: &Infrastructure) -> String {
     match infrastructure.owner {
         crate::model::InfraOwner::Organization => "self".to_string(),
@@ -236,6 +250,9 @@ fn port_lines(port_probe: &PortProbe) -> Vec<String> {
             lines.push(row(6, "KX", &session.facts.kx_group));
             lines.push(row(6, "symmetric", session.facts.symmetric_alg.as_str()));
             lines.push(row(6, "PQ", pq(session.is_pq())));
+            if let Some(issue) = &session.facts.cert_issue {
+                lines.push(row(6, "cert", &cert_issue_label(issue)));
+            }
             lines
         }
     }
@@ -351,6 +368,7 @@ mod tests {
             facts: TlsFacts {
                 kx_group: kx_group.to_string(),
                 symmetric_alg: SymmetricAlg::Aes256,
+                cert_issue: None,
             },
         }
     }

@@ -81,5 +81,6 @@ pub fn connect_over_stream(
         alpn_negotiated: None,
         sni_used: host.to_string(),
         chain,
+        cert_issue: None,
     })
 }

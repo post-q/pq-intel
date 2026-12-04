@@ -48,6 +48,11 @@ pub struct TlsSessionFacts {
     pub sni_used: String,
     /// Served chain: leaf first, DER-encoded.
     pub chain: Vec<Vec<u8>>,
+    /// Why a validating client would reject the served certificate
+    /// ("name_mismatch", "expired", "not_valid_yet", "untrusted");
+    /// `None` when the chain is acceptable. Captured, not enforced —
+    /// the probe observes the endpoint regardless of its certificate.
+    pub cert_issue: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -104,14 +109,29 @@ pub trait TlsConnector: Send + Sync {
 #[derive(Debug)]
 pub struct ChainCapturingVerifier {
     chain: std::sync::Mutex<Vec<Vec<u8>>>,
+    cert_issue: std::sync::Mutex<Option<String>>,
+    /// Real WebPKI validation, used to CLASSIFY (not enforce) the
+    /// rejection reason. `None` only if the verifier could not be built.
+    pki: Option<Arc<rustls::client::WebPkiServerVerifier>>,
     crypto_provider: Arc<rustls::crypto::CryptoProvider>,
 }
 
 impl ChainCapturingVerifier {
     pub fn new() -> Self {
+        let crypto_provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let mut roots = rustls::RootCertStore::empty();
+        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let pki = rustls::client::WebPkiServerVerifier::builder_with_provider(
+            Arc::new(roots),
+            crypto_provider.clone(),
+        )
+        .build()
+        .ok();
         Self {
             chain: std::sync::Mutex::new(vec![]),
-            crypto_provider: Arc::new(rustls::crypto::aws_lc_rs::default_provider()),
+            cert_issue: std::sync::Mutex::new(None),
+            pki,
+            crypto_provider,
         }
     }
 }
@@ -127,14 +147,28 @@ impl ServerCertVerifier for ChainCapturingVerifier {
         &self,
         end_entity: &CertificateDer<'_>,
         intermediates: &[CertificateDer<'_>],
-        _server_name: &ServerName<'_>,
-        _ocsp_response: &[u8],
-        _now: UnixTime,
+        server_name: &ServerName<'_>,
+        ocsp_response: &[u8],
+        now: UnixTime,
     ) -> Result<ServerCertVerified, rustls::Error> {
         let mut chain = self.chain.lock().unwrap();
         *chain = std::iter::once(end_entity.as_ref().to_vec())
             .chain(intermediates.iter().map(|c| c.as_ref().to_vec()))
             .collect();
+        drop(chain);
+        *self.cert_issue.lock().unwrap() = match &self.pki {
+            Some(pki) => cert_issue_from_error(pki.verify_server_cert(
+                end_entity,
+                intermediates,
+                server_name,
+                ocsp_response,
+                now,
+            )),
+            // No PKI verifier: report the chain as unvalidated rather
+            // than silently claiming it is fine.
+            None => Some("unvalidated".to_string()),
+        };
+        // Accept regardless: verification failure is evidence, not an error.
         Ok(ServerCertVerified::assertion())
     }
 
@@ -249,8 +283,31 @@ impl RustlsConnector {
         while stream.conn.is_handshaking() {
             stream.conn.complete_io(&mut stream.sock).map_err(io_err)?;
         }
-        let facts = facts_from_conn(&stream.conn, &mut verifier.chain.lock().unwrap(), sni);
+        let mut facts = facts_from_conn(&stream.conn, &mut verifier.chain.lock().unwrap(), sni);
+        facts.cert_issue = verifier.cert_issue.lock().unwrap().clone();
         Ok(TlsUpgradedSession { facts, stream })
+    }
+}
+
+/// Classify why a validating client would reject the served chain. The
+/// WebPKI verifier decides (wildcard rules, expiry, trust anchors); this
+/// only maps its error. `Ok` (or a non-certificate error) means no claim.
+fn cert_issue_from_error(result: Result<ServerCertVerified, rustls::Error>) -> Option<String> {
+    let Err(err) = result else {
+        return None;
+    };
+    match err {
+        rustls::Error::InvalidCertificate(c) => Some(
+            match c {
+                rustls::CertificateError::NotValidForName
+                | rustls::CertificateError::NotValidForNameContext { .. } => "name_mismatch",
+                rustls::CertificateError::Expired => "expired",
+                rustls::CertificateError::NotValidYet => "not_valid_yet",
+                _ => "untrusted",
+            }
+            .to_string(),
+        ),
+        _ => None,
     }
 }
 
@@ -287,6 +344,7 @@ fn facts_from_conn(
         alpn_negotiated,
         sni_used: sni.to_string(),
         chain,
+        cert_issue: None,
     }
 }
 
@@ -370,6 +428,54 @@ impl TlsConnector for RustlsConnector {
         }
 
         let mut chain = std::mem::take(&mut *verifier.chain.lock().unwrap());
-        Ok(facts_from_conn(&conn, &mut chain, &sni))
+        let mut facts = facts_from_conn(&conn, &mut chain, &sni);
+        facts.cert_issue = verifier.cert_issue.lock().unwrap().clone();
+        Ok(facts)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ok_verification_classifies_no_issue() {
+        assert_eq!(
+            cert_issue_from_error(Ok(ServerCertVerified::assertion())),
+            None
+        );
+    }
+
+    #[test]
+    fn non_certificate_errors_make_no_claim() {
+        assert_eq!(
+            cert_issue_from_error(Err(rustls::Error::PeerIncompatible(
+                rustls::PeerIncompatible::KeyShareExtensionRequired
+            ))),
+            None
+        );
+    }
+
+    #[test]
+    fn certificate_rejections_are_classified() {
+        let f = |c: rustls::CertificateError| {
+            cert_issue_from_error(Err(rustls::Error::InvalidCertificate(c)))
+        };
+        assert_eq!(
+            f(rustls::CertificateError::NotValidForName).as_deref(),
+            Some("name_mismatch")
+        );
+        assert_eq!(
+            f(rustls::CertificateError::Expired).as_deref(),
+            Some("expired")
+        );
+        assert_eq!(
+            f(rustls::CertificateError::NotValidYet).as_deref(),
+            Some("not_valid_yet")
+        );
+        assert_eq!(
+            f(rustls::CertificateError::UnknownIssuer).as_deref(),
+            Some("untrusted")
+        );
     }
 }

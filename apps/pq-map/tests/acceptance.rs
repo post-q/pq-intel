@@ -133,6 +133,7 @@ impl TlsConnector for CountingTls {
             alpn_negotiated: None,
             sni_used: "example.com".into(),
             chain: vec![leaf_der()],
+            cert_issue: None,
         })
     }
 }

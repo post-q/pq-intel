@@ -18,6 +18,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 x509-parser = "0.16"
 rustls = { version = "0.23", features = ["aws-lc-rs", "prefer-post-quantum"] }
 rustls-pki-types = "1"
+webpki-roots = "0.26"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"

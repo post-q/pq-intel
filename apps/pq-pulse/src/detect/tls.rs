@@ -59,6 +59,7 @@ pub(crate) fn tls_session_from_observation(
             facts: TlsFacts {
                 kx_group: session.kex_group.clone(),
                 symmetric_alg: SymmetricAlg::from_suite_name(&session.cipher_suite),
+                cert_issue: session.cert_issue.clone(),
             },
         },
         leaf,
@@ -94,6 +95,7 @@ pub(crate) fn upgrade(
         facts: TlsFacts {
             kx_group: facts.kex_group.clone(),
             symmetric_alg: SymmetricAlg::from_suite_name(&facts.cipher_suite),
+            cert_issue: facts.cert_issue.clone(),
         },
     };
     Ok((session, leaf_der, upgraded))

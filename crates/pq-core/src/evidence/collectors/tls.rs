@@ -40,6 +40,7 @@ pub fn session_to_observation(
         "alpn": facts.alpn_negotiated,
         "sni": facts.sni_used,
         "chain_len": facts.chain.len(),
+        "cert_issue": facts.cert_issue,
     }));
     raw.native_status = Some(format!("tls:{}", facts.protocol_version));
     let mut chain = facts.chain.iter();
@@ -113,6 +114,7 @@ impl Collector for TlsCollector {
                         .unwrap_or_default()
                         .to_string(),
                     chain: vec![],
+                    cert_issue: None,
                 },
             });
         }
@@ -141,6 +143,10 @@ pub struct TlsMetadata {
     pub alpn: Option<String>,
     pub sni: String,
     pub chain_len: usize,
+    /// Certificate rejection classification; older stored rows lack the
+    /// key entirely, which decodes to `None` (acceptable chain).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert_issue: Option<String>,
 }
 
 pub fn session_from_metadata(metadata: &serde_json::Value) -> Result<TlsSessionFacts> {
@@ -152,6 +158,7 @@ pub fn session_from_metadata(metadata: &serde_json::Value) -> Result<TlsSessionF
         alpn_negotiated: meta.alpn,
         sni_used: meta.sni,
         chain: vec![],
+        cert_issue: meta.cert_issue,
     })
 }
 
@@ -254,6 +261,7 @@ mod tests {
             alpn_negotiated: Some("h2".into()),
             sni_used: "example.com".into(),
             chain: vec![b"leaf-der".to_vec(), b"inter-der".to_vec()],
+            cert_issue: None,
         }
     }
 

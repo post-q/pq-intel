@@ -23,6 +23,10 @@ struct TlsDto<'a> {
     kx_group: &'a str,
     symmetric_alg: &'a str,
     pq: bool,
+    /// Why a validating client would reject the certificate; omitted
+    /// when the chain is acceptable.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cert_issue: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -104,6 +108,7 @@ impl JsonRenderer {
                     kx_group: &session.facts.kx_group,
                     symmetric_alg: session.facts.symmetric_alg.as_str(),
                     pq: session.is_pq(),
+                    cert_issue: session.facts.cert_issue.as_deref(),
                 }),
             },
             evidence: Self::signal_dtos(report),
@@ -158,6 +163,7 @@ impl JsonRenderer {
                 kx_group: &session.facts.kx_group,
                 symmetric_alg: session.facts.symmetric_alg.as_str(),
                 pq: session.is_pq(),
+                cert_issue: session.facts.cert_issue.as_deref(),
             }),
             _ => None,
         };
@@ -341,6 +347,7 @@ mod tests {
                 facts: crate::model::TlsFacts {
                     kx_group: "X25519".to_string(),
                     symmetric_alg: crate::model::SymmetricAlg::Aes256,
+                    cert_issue: None,
                 },
             }),
             crate::model::Evidence {
@@ -381,6 +388,7 @@ mod tests {
                 facts: crate::model::TlsFacts {
                     kx_group: "X25519".to_string(),
                     symmetric_alg: crate::model::SymmetricAlg::Aes256,
+                    cert_issue: None,
                 },
             }),
             crate::model::Evidence {
@@ -472,6 +480,7 @@ mod tests {
             facts: crate::model::TlsFacts {
                 kx_group: kx_group.to_string(),
                 symmetric_alg: crate::model::SymmetricAlg::Aes256,
+                cert_issue: None,
             },
         })
     }

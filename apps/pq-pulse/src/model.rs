@@ -679,6 +679,10 @@ pub(crate) fn registrable_zone(name: &str) -> Option<String> {
 pub struct TlsFacts {
     pub kx_group: String,
     pub symmetric_alg: SymmetricAlg,
+    /// Why a validating client would reject the certificate
+    /// ("name_mismatch", "expired", "not_valid_yet", "untrusted");
+    /// `None` when the chain is acceptable.
+    pub cert_issue: Option<String>,
 }
 
 impl TlsFacts {
@@ -900,6 +904,7 @@ pub fn fixture() -> DomainReport {
             facts: TlsFacts {
                 kx_group: "X25519".to_string(),
                 symmetric_alg: SymmetricAlg::Aes256,
+                cert_issue: None,
             },
         }),
         evidence,
