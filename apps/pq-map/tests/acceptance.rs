@@ -121,9 +121,10 @@ impl TlsConnector for CountingTls {
     fn connect(&self, endpoint: &TlsEndpoint) -> Result<TlsSessionFacts, TlsConnectError> {
         *self.connects.lock().unwrap() += 1;
         if self.fail_hosts.iter().any(|h| h == &endpoint.host) {
-            return Err(TlsConnectError::Timeout(std::time::Duration::from_millis(
-                1,
-            )));
+            return Err(TlsConnectError::Timeout {
+                budget: std::time::Duration::from_millis(1),
+                tried: 1,
+            });
         }
         Ok(TlsSessionFacts {
             protocol_version: "TLS 1.3".into(),
