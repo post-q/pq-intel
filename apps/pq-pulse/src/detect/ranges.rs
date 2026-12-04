@@ -4,7 +4,6 @@ use ipnet::IpNet;
 use serde_json::Value;
 
 use pq_core::evidence::collectors::http_collector::HttpRequest_;
-use pq_core::evidence::freshness::FreshnessRequirement;
 
 use crate::evidence::Evidence;
 use crate::model::Vendor;
@@ -76,11 +75,7 @@ fn fetch_text(evidence: &Evidence, url: &str) -> Option<String> {
     let request = HttpRequest_::get(url).ok()?;
     let outcome = evidence
         .scan
-        .collect(
-            &evidence.http,
-            request,
-            FreshnessRequirement::MaxAge(std::time::Duration::from_secs(POLICY_BOUND_SECS)),
-        )
+        .collect(&evidence.http, request, evidence.max_age(POLICY_BOUND_SECS))
         .ok()?;
     let observation = outcome.data?;
     Some(String::from_utf8_lossy(&observation.body).into_owned())

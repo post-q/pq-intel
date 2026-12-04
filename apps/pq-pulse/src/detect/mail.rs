@@ -518,7 +518,10 @@ mod tests {
                 facts: TlsFacts {
                     kx_group: "X25519".to_string(),
                     symmetric_alg: crate::model::SymmetricAlg::Aes256,
+                    cert_issue: None,
                 },
+                cached: false,
+                measured_at: None,
             })
         );
         assert_ne!(
@@ -528,7 +531,10 @@ mod tests {
                 facts: TlsFacts {
                     kx_group: "X25519MLKEM768".to_string(),
                     symmetric_alg: crate::model::SymmetricAlg::Aes256,
+                    cert_issue: None,
                 },
+                cached: false,
+                measured_at: None,
             })
         );
     }

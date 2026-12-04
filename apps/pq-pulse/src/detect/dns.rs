@@ -10,7 +10,6 @@
 use std::net::{IpAddr, ToSocketAddrs};
 
 use pq_core::evidence::collectors::dns::{DnsAnswer, DnsRecordType, ResolverId};
-use pq_core::evidence::freshness::FreshnessRequirement;
 
 use crate::evidence::Evidence;
 use crate::model::MxRecord;
@@ -33,11 +32,7 @@ fn collect_dns(
     let req = pq_core::evidence::collectors::dns::DnsRequest::new(name, rtype, resolver).ok()?;
     let outcome = evidence
         .scan
-        .collect(
-            &evidence.dns,
-            req,
-            FreshnessRequirement::MaxAge(std::time::Duration::from_secs(POLICY_BOUND_SECS)),
-        )
+        .collect(&evidence.dns, req, evidence.max_age(POLICY_BOUND_SECS))
         .ok()?;
     outcome.data
 }

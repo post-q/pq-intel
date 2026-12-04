@@ -1,5 +1,3 @@
-use pq_core::evidence::freshness::FreshnessRequirement;
-
 use crate::evidence::Evidence;
 use crate::model::{HttpEvidence, PageSignals};
 
@@ -29,11 +27,10 @@ pub(crate) fn probe_http(
         },
         Err(_) => return (None, None),
     };
-    let outcome = evidence.scan.collect(
-        &evidence.http,
-        request,
-        FreshnessRequirement::MaxAge(std::time::Duration::from_secs(POLICY_BOUND_SECS)),
-    );
+    let outcome =
+        evidence
+            .scan
+            .collect(&evidence.http, request, evidence.max_age(POLICY_BOUND_SECS));
     let Ok(outcome) = outcome else {
         // TLS endpoint unreachable or certificate does not match the name:
         // the HTTP page may still carry the organization's own content.

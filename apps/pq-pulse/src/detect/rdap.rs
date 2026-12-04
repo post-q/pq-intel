@@ -3,7 +3,6 @@ use serde_json::Value;
 use pq_core::evidence::collectors::rdap::{
     RdapCollector as CollectorImpl, RdapRequest, RdapTarget,
 };
-use pq_core::evidence::freshness::FreshnessRequirement;
 
 use crate::evidence::Evidence;
 use crate::model::RdapEvidence;
@@ -28,7 +27,7 @@ pub(crate) fn rdap_lookup(evidence: &Evidence, ip: &str) -> Option<RdapEvidence>
                 http: evidence.http_executor.clone(),
             },
             request,
-            FreshnessRequirement::MaxAge(std::time::Duration::from_secs(POLICY_BOUND_SECS)),
+            evidence.max_age(POLICY_BOUND_SECS),
         )
         .ok()?;
     let data: Value = outcome.data?;
