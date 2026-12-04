@@ -241,7 +241,7 @@ Industry (JSON-LD): Financial Services"#;
 }
 
 #[test]
-fn urbanbasket_is_retail() {
+fn urbanbasket_is_commerce() {
     let context = r#"Domain: urbanbasket.example
 Page title: UrbanBasket | Shop Online
 Meta description: Shop groceries, electronics and household essentials with home delivery.
@@ -250,7 +250,7 @@ Open Graph description: Thousands of products at competitive prices.
 Headings (H1/H2): Shop our latest offers | Popular categories
 Page content excerpt: Browse electronics, groceries, clothing and home appliances. Add products to your basket and choose delivery or store pickup."#;
 
-    assert_sector_fixture("urbanbasket.example", Some(Sector::Retail), context);
+    assert_sector_fixture("urbanbasket.example", Some(Sector::Commerce), context);
 }
 
 #[test]

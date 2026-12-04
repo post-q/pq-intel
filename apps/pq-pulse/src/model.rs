@@ -247,7 +247,7 @@ pub struct RdapEvidence {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sector {
     Finance,
-    Retail,
+    Commerce,
     Technology,
     Telecommunications,
     Government,
@@ -256,6 +256,9 @@ pub enum Sector {
     Media,
     Manufacturing,
     Energy,
+    Infrastructure,
+    Transportation,
+    ProfessionalServices,
     Other,
     Unknown,
 }
@@ -264,7 +267,7 @@ impl Sector {
     pub fn as_str(&self) -> &'static str {
         match self {
             Sector::Finance => "finance",
-            Sector::Retail => "retail",
+            Sector::Commerce => "commerce",
             Sector::Technology => "technology",
             Sector::Telecommunications => "telecommunications",
             Sector::Government => "government",
@@ -273,6 +276,9 @@ impl Sector {
             Sector::Media => "media",
             Sector::Manufacturing => "manufacturing",
             Sector::Energy => "energy",
+            Sector::Infrastructure => "infrastructure",
+            Sector::Transportation => "transportation",
+            Sector::ProfessionalServices => "professional_services",
             Sector::Other => "other",
             Sector::Unknown => "unknown",
         }

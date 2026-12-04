@@ -265,7 +265,7 @@ pub fn decide_sector(
 fn sector_label(choice: &str) -> Result<Option<Sector>, String> {
     let sector = match choice {
         "finance" => Sector::Finance,
-        "retail" => Sector::Retail,
+        "commerce" => Sector::Commerce,
         "technology" => Sector::Technology,
         "telecommunications" => Sector::Telecommunications,
         "government" => Sector::Government,
@@ -274,6 +274,9 @@ fn sector_label(choice: &str) -> Result<Option<Sector>, String> {
         "media" => Sector::Media,
         "manufacturing" => Sector::Manufacturing,
         "energy" => Sector::Energy,
+        "infrastructure" => Sector::Infrastructure,
+        "transportation" => Sector::Transportation,
+        "professional_services" => Sector::ProfessionalServices,
         "other" => Sector::Other,
         other => return Err(format!("unexpected answer label: {other}")),
     };
@@ -292,17 +295,20 @@ fn sector_request(metadata: &str) -> serde_json::Value {
                 "type": "choice",
                 "instructions": SECTOR_QUESTION_TEXT,
                 "criteria": {
-                    "finance": "banking, insurance, investment and financial services",
-                    "retail": "e-commerce, marketplaces, online and physical shops",
-                    "technology": "software, SaaS, IT services, hardware",
-                    "telecommunications": "telecom operators, ISPs, hosting providers",
-                    "government": "state institutions, municipalities, public agencies",
-                    "healthcare": "hospitals, clinics, pharma, medical services",
-                    "education": "universities, schools, e-learning",
-                    "media": "news, journalism, publishing, encyclopedias, information and content platforms, entertainment",
-                    "manufacturing": "industrial production, construction, engineering",
-                    "energy": "energy production, utilities, mining",
-                    "other": "a recognizable organization outside the listed sectors",
+                    "finance": "Banking, insurance, investment, payments",
+                    "commerce": "Wholesale, retail, e-commerce, marketplaces",
+                    "technology": "Software, SaaS, hardware, IT services",
+                    "telecommunications": "Telecom operators, ISPs, connectivity services",
+                    "government": "Public administration, public agencies, defence",
+                    "healthcare": "Healthcare, pharmaceuticals, medical services",
+                    "education": "Schools, universities, educational services",
+                    "media": "Publishing, journalism, entertainment, social networks, content platforms",
+                    "manufacturing": "Industrial production, construction, engineering",
+                    "energy": "Energy production, distribution, utilities, mining",
+                    "infrastructure": "Cloud computing, hosting, data centres, CDN",
+                    "transportation": "Transport, logistics, postal services",
+                    "professional_services": "Legal, consulting, accounting, business services",
+                    "other": "Activities outside the defined sectors",
                     "unknown": "insufficient or conflicting evidence to determine the sector"
                 }
             }
@@ -792,11 +798,28 @@ mod tests {
     #[test]
     fn sector_labels_map_and_fail_loud() {
         assert_eq!(sector_label("finance").unwrap(), Some(Sector::Finance));
+        assert_eq!(sector_label("commerce").unwrap(), Some(Sector::Commerce));
+        assert_eq!(
+            sector_label("infrastructure").unwrap(),
+            Some(Sector::Infrastructure)
+        );
+        assert_eq!(
+            sector_label("transportation").unwrap(),
+            Some(Sector::Transportation)
+        );
+        assert_eq!(
+            sector_label("professional_services").unwrap(),
+            Some(Sector::ProfessionalServices)
+        );
         assert_eq!(
             sector_label("manufacturing").unwrap(),
             Some(Sector::Manufacturing)
         );
         assert_eq!(sector_label("other").unwrap(), Some(Sector::Other));
+        assert_eq!(
+            sector_label("retail"),
+            Err("unexpected answer label: retail".to_string())
+        );
         assert_eq!(
             sector_label("nosuchsector"),
             Err("unexpected answer label: nosuchsector".to_string())
