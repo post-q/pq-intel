@@ -51,8 +51,7 @@ pub struct FsArtifactStore {
 /// epoch), UTC: `YYYY/MM/DD`.
 fn day_dir(created_at_nanos: i64) -> PathBuf {
     let secs = created_at_nanos.div_euclid(1_000_000_000);
-    let date = chrono::DateTime::from_timestamp(secs, 0)
-        .unwrap_or(chrono::DateTime::UNIX_EPOCH);
+    let date = chrono::DateTime::from_timestamp(secs, 0).unwrap_or(chrono::DateTime::UNIX_EPOCH);
     PathBuf::from(date.format("%Y/%m/%d").to_string())
 }
 
@@ -203,10 +202,7 @@ impl ArtifactStore for FsArtifactStore {
 /// The catalog row with its `created_at` (nanos) - the day the content was
 /// first stored. The path derives from it, so writer and reader share one
 /// source of truth: the row, never the clock at read time.
-fn catalog_entry_impl(
-    conn: &Connection,
-    hash: &[u8; 32],
-) -> Result<Option<(ArtifactMeta, i64)>> {
+fn catalog_entry_impl(conn: &Connection, hash: &[u8; 32]) -> Result<Option<(ArtifactMeta, i64)>> {
     let row: Option<(Vec<u8>, i64, String, String, i64)> = conn
         .query_row(
             "SELECT hash, size_uncompressed, compression, content_type, created_at
@@ -215,21 +211,23 @@ fn catalog_entry_impl(
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()?;
-    Ok(row.map(|(hash, size, compression, content_type, created_at)| {
-        let mut h = [0u8; 32];
-        h.copy_from_slice(&hash);
-        (
-            ArtifactMeta {
-                hash: h,
-                size_uncompressed: size as u64,
-                compression: Compression::from_str(&compression)
-                    .ok_or_else(|| Error::ArtifactUnknownCompression(compression.clone()))
-                    .expect("stored artifact with unknown compression"),
-                content_type,
-            },
-            created_at,
-        )
-    }))
+    Ok(
+        row.map(|(hash, size, compression, content_type, created_at)| {
+            let mut h = [0u8; 32];
+            h.copy_from_slice(&hash);
+            (
+                ArtifactMeta {
+                    hash: h,
+                    size_uncompressed: size as u64,
+                    compression: Compression::from_str(&compression)
+                        .ok_or_else(|| Error::ArtifactUnknownCompression(compression.clone()))
+                        .expect("stored artifact with unknown compression"),
+                    content_type,
+                },
+                created_at,
+            )
+        }),
+    )
 }
 
 #[cfg(test)]
@@ -271,17 +269,26 @@ mod tests {
         let (_dir, store) = setup();
         let meta = store.put(b"day-sharded evidence", "text/plain").unwrap();
         let hexed = crate::evidence::key::hex(&meta.hash);
-        let day = chrono::Utc::now().date_naive().format("%Y/%m/%d").to_string();
+        let day = chrono::Utc::now()
+            .date_naive()
+            .format("%Y/%m/%d")
+            .to_string();
         let file = store.root().join(&day).join(format!("{hexed}.zst"));
         assert!(file.exists(), "expected {}", file.display());
-        assert_eq!(store.get(&meta.hash).unwrap().unwrap(), b"day-sharded evidence");
+        assert_eq!(
+            store.get(&meta.hash).unwrap().unwrap(),
+            b"day-sharded evidence"
+        );
         // No 2-hex shard dirs anywhere: only the YYYY tree + tmp.
         let tops: Vec<String> = std::fs::read_dir(store.root())
             .unwrap()
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         assert!(
-            tops.iter().all(|d| d == "tmp" || d.parse::<i32>().map(|y| (2000..3000).contains(&y)).unwrap_or(false)),
+            tops.iter().all(|d| d == "tmp"
+                || d.parse::<i32>()
+                    .map(|y| (2000..3000).contains(&y))
+                    .unwrap_or(false)),
             "no hash-prefix shards among {tops:?}"
         );
     }

@@ -316,8 +316,7 @@ impl TlsConnector for RustlsConnector {
         let deadline = std::time::Instant::now() + self.timeout;
         let mut tried = 0usize;
         for addr in addr_iter {
-            let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now())
-            else {
+            let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now()) else {
                 break;
             };
             tried += 1;
@@ -335,12 +334,10 @@ impl TlsConnector for RustlsConnector {
             }
         }
         let mut sock = sock.ok_or_else(|| match last_err {
-            Some(e) if e.kind() == std::io::ErrorKind::TimedOut => {
-                TlsConnectError::Timeout {
-                    budget: self.timeout,
-                    tried,
-                }
-            }
+            Some(e) if e.kind() == std::io::ErrorKind::TimedOut => TlsConnectError::Timeout {
+                budget: self.timeout,
+                tried,
+            },
             // Every attempted address refused: the endpoint answered -
             // nothing listens. Any other error leaves the kind unknown.
             Some(_) if all_refused => TlsConnectError::Refused,
