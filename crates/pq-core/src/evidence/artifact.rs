@@ -22,8 +22,8 @@
 //! went missing surfaces as [`Error::ArtifactFileMissing`] on read, never as
 //! silent corruption.
 
-use crate::evidence::error::{Error, Result};
 use crate::evidence::digest32;
+use crate::evidence::error::{Error, Result};
 use crate::evidence::observation::{ArtifactMeta, Compression};
 use rusqlite::{Connection, OptionalExtension};
 use std::path::{Path, PathBuf};
@@ -45,6 +45,15 @@ pub trait ArtifactStore: Send + Sync {
 pub struct FsArtifactStore {
     root: PathBuf,
     conn: Arc<Mutex<Connection>>,
+}
+
+/// The capture-day directory for a catalog `created_at` (nanos since the
+/// epoch), UTC: `YYYY/MM/DD`.
+fn day_dir(created_at_nanos: i64) -> PathBuf {
+    let secs = created_at_nanos.div_euclid(1_000_000_000);
+    let date = chrono::DateTime::from_timestamp(secs, 0)
+        .unwrap_or(chrono::DateTime::UNIX_EPOCH);
+    PathBuf::from(date.format("%Y/%m/%d").to_string())
 }
 
 impl FsArtifactStore {
@@ -207,8 +216,6 @@ fn catalog_entry_impl(
         )
         .optional()?;
     Ok(row.map(|(hash, size, compression, content_type, created_at)| {
-fn meta_from_row(row: Option<(Vec<u8>, i64, String, String)>) -> Option<ArtifactMeta> {
-    row.map(|(hash, size, compression, content_type)| {
         let mut h = [0u8; 32];
         h.copy_from_slice(&hash);
         (
@@ -223,15 +230,6 @@ fn meta_from_row(row: Option<(Vec<u8>, i64, String, String)>) -> Option<Artifact
             created_at,
         )
     }))
-        ArtifactMeta {
-            hash: h,
-            size_uncompressed: size as u64,
-            compression: Compression::from_str(&compression)
-                .ok_or_else(|| Error::ArtifactUnknownCompression(compression.clone()))
-                .expect("stored artifact with unknown compression"),
-            content_type,
-        }
-    })
 }
 
 #[cfg(test)]
@@ -314,7 +312,8 @@ mod tests {
         let other = store.put(b"other content", "text/plain").unwrap();
         assert_ne!(other.hash, meta.hash);
         // Catalog row without file → honest error, not silent corruption.
-        std::fs::remove_file(store.path_for(&meta.hash, meta.compression)).unwrap();
+        let (_, created_at) = store.catalog_entry(&meta.hash).unwrap().unwrap();
+        std::fs::remove_file(store.path_for(&meta.hash, meta.compression, created_at)).unwrap();
         match store.get(&meta.hash) {
             Err(Error::ArtifactFileMissing(h)) => assert_eq!(h, meta.hex()),
             other => panic!("expected ArtifactFileMissing, got {other:?}"),
@@ -326,7 +325,8 @@ mod tests {
         let (_dir, store) = setup();
         let content = b"republish me".repeat(10);
         let meta = store.put(&content, "text/plain").unwrap();
-        std::fs::remove_file(store.path_for(&meta.hash, meta.compression)).unwrap();
+        let (_, created_at) = store.catalog_entry(&meta.hash).unwrap().unwrap();
+        std::fs::remove_file(store.path_for(&meta.hash, meta.compression, created_at)).unwrap();
         // Same content again: catalog hit, file missing → re-publish.
         let again = store.put(&content, "text/plain").unwrap();
         assert_eq!(again.hash, meta.hash);
