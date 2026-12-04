@@ -18,12 +18,25 @@ impl Renderer for TextRenderer {
     }
 
     fn document(&self, report: &DomainReport) -> String {
+        // Say honestly when the numbers are not from this run: a cached
+        // TLS observation reports ITS collection time, not report time.
+        let (checked, cache_note) = match &report.tls {
+            TlsState::Tls(session) if session.cached => (
+                session
+                    .measured_at
+                    .unwrap_or(report.checked_at)
+                    .format("%Y-%m-%d %H:%M %:z")
+                    .to_string(),
+                " (cached; live probe with --fresh)",
+            ),
+            _ => (
+                report.checked_at.format("%Y-%m-%d %H:%M %:z").to_string(),
+                "",
+            ),
+        };
         let mut lines = vec![
             report.domain.clone(),
-            format!(
-                "checked: {}",
-                report.checked_at.format("%Y-%m-%d %H:%M %:z")
-            ),
+            format!("checked: {checked}{cache_note}"),
         ];
 
         lines.push(String::new());
@@ -39,9 +52,15 @@ impl Renderer for TextRenderer {
                 lines.push(row(4, "KX", &session.facts.kx_group));
                 lines.push(row(4, "symmetric", session.facts.symmetric_alg.as_str()));
                 lines.push(row(4, "PQ", pq(session.is_pq())));
-                if let Some(issue) = &session.facts.cert_issue {
-                    lines.push(row(4, "cert", &cert_issue_label(issue)));
-                }
+                lines.push(row(
+                    4,
+                    "cert",
+                    if session.facts.cert_issue.is_some() {
+                        "invalid"
+                    } else {
+                        "valid"
+                    },
+                ));
             }
         }
 
@@ -143,17 +162,6 @@ fn pq(pq: bool) -> &'static str {
     if pq { "yes" } else { "no" }
 }
 
-/// Human-readable certificate rejection reason for the text report.
-fn cert_issue_label(issue: &str) -> String {
-    match issue {
-        "name_mismatch" => "name mismatch (browsers reject)".to_string(),
-        "expired" => "expired (browsers reject)".to_string(),
-        "not_valid_yet" => "not valid yet (browsers reject)".to_string(),
-        "untrusted" => "untrusted issuer (browsers reject)".to_string(),
-        _ => "invalid (browsers reject)".to_string(),
-    }
-}
-
 fn provider(infrastructure: &Infrastructure) -> String {
     match infrastructure.owner {
         crate::model::InfraOwner::Organization => "self".to_string(),
@@ -250,9 +258,15 @@ fn port_lines(port_probe: &PortProbe) -> Vec<String> {
             lines.push(row(6, "KX", &session.facts.kx_group));
             lines.push(row(6, "symmetric", session.facts.symmetric_alg.as_str()));
             lines.push(row(6, "PQ", pq(session.is_pq())));
-            if let Some(issue) = &session.facts.cert_issue {
-                lines.push(row(6, "cert", &cert_issue_label(issue)));
-            }
+            lines.push(row(
+                6,
+                "cert",
+                if session.facts.cert_issue.is_some() {
+                    "invalid"
+                } else {
+                    "valid"
+                },
+            ));
             lines
         }
     }
@@ -370,6 +384,8 @@ mod tests {
                 symmetric_alg: SymmetricAlg::Aes256,
                 cert_issue: None,
             },
+            cached: false,
+            measured_at: None,
         }
     }
 

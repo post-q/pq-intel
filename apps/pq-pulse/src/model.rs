@@ -709,6 +709,12 @@ pub enum TlsState {
 pub struct TlsSession {
     pub version: String,
     pub facts: TlsFacts,
+    /// Served from the evidence store: no live probe happened this run
+    /// (`--fresh` forces one). Live handshakes are always `false`.
+    pub cached: bool,
+    /// When the stored observation was actually collected; `None` for
+    /// live sessions (the report time is the measurement time).
+    pub measured_at: Option<DateTime<Local>>,
 }
 
 impl TlsSession {
@@ -906,6 +912,8 @@ pub fn fixture() -> DomainReport {
                 symmetric_alg: SymmetricAlg::Aes256,
                 cert_issue: None,
             },
+            cached: false,
+            measured_at: None,
         }),
         evidence,
         None,

@@ -69,6 +69,12 @@ struct Cli {
     #[arg(long)]
     store: Option<String>,
 
+    /// Probe everything live, ignoring stored observations. By default
+    /// evidence collected within each kind's freshness budget (DNS 1 h,
+    /// TLS/HTTP 1 d, RDAP 7 d) is reused.
+    #[arg(long)]
+    fresh: bool,
+
     /// Refine unconfirmed attributions with semantic reasoning (needs SEMANTIC_REASONING_API_KEY)
     #[arg(long)]
     semantic_reasoning: bool,
@@ -244,11 +250,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let argv: Vec<String> = std::env::args().skip(1).collect();
-    let evidence = pq_pulse::evidence::Evidence::open(
+    let mut evidence = pq_pulse::evidence::Evidence::open(
         cli.store.as_deref().map(std::path::Path::new),
         pq_pulse::evidence::invocation_for(&argv),
     )
     .map_err(|err| format!("could not open evidence store: {err}"))?;
+    evidence.force_fresh = cli.fresh;
     let scan_finish = evidence.scan.clone();
 
     let mut context = match mode {

@@ -76,6 +76,11 @@ struct ReportDto<'a> {
     domain: &'a str,
     status: &'static str,
     checked_at: String,
+    /// True when the TLS evidence came from the store, not a live probe.
+    cached: bool,
+    /// Collection time of the cached observation; absent when live.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    measured_at: Option<String>,
     resolved_ip: Option<String>,
     tls: Option<TlsDto<'a>>,
     evidence: Vec<SignalDto<'a>>,
@@ -100,6 +105,16 @@ impl JsonRenderer {
             domain: &report.domain,
             status: "ok",
             checked_at: report.checked_at.to_rfc3339(),
+            cached: matches!(&report.tls, TlsState::Tls(session) if session.cached),
+            measured_at: match &report.tls {
+                TlsState::Tls(session) if session.cached => Some(
+                    session
+                        .measured_at
+                        .unwrap_or(report.checked_at)
+                        .to_rfc3339(),
+                ),
+                _ => None,
+            },
             resolved_ip: report.resolved_ip.map(|ip| ip.to_string()),
             tls: match &report.tls {
                 TlsState::Unavailable => None,
@@ -349,6 +364,8 @@ mod tests {
                     symmetric_alg: crate::model::SymmetricAlg::Aes256,
                     cert_issue: None,
                 },
+                cached: false,
+                measured_at: None,
             }),
             crate::model::Evidence {
                 cname: Some(crate::model::CnameEvidence {
@@ -390,6 +407,8 @@ mod tests {
                     symmetric_alg: crate::model::SymmetricAlg::Aes256,
                     cert_issue: None,
                 },
+                cached: false,
+                measured_at: None,
             }),
             crate::model::Evidence {
                 cname: Some(crate::model::CnameEvidence {
@@ -482,6 +501,8 @@ mod tests {
                 symmetric_alg: crate::model::SymmetricAlg::Aes256,
                 cert_issue: None,
             },
+            cached: false,
+            measured_at: None,
         })
     }
 

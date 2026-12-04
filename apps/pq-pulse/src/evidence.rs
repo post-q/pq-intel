@@ -10,6 +10,7 @@ use pq_core::evidence::collectors::http_collector::HttpCollector;
 use pq_core::evidence::collectors::rdap::RdapCollector;
 use pq_core::evidence::collectors::tls::TlsCollector;
 use pq_core::evidence::collectors::tls_connector::{RustlsConnector, TlsConnector};
+use pq_core::evidence::freshness::FreshnessRequirement;
 use pq_core::evidence::http::{HttpExecutor, UreqExecutor};
 use pq_core::evidence::store::Store;
 use serde_json::json;
@@ -31,9 +32,21 @@ pub struct Evidence {
     /// The shared HTTP executor, for collectors built ad hoc (RDAP helper
     /// instances, vendor-range fetches).
     pub http_executor: Arc<dyn HttpExecutor>,
+    /// `--fresh` mode: every freshness budget collapses to zero, so this
+    /// run probes the network live instead of reusing stored observations.
+    pub force_fresh: bool,
 }
 
 impl Evidence {
+    /// Freshness requirement for a caller's staleness budget (the
+    /// collector's `POLICY_BOUND_SECS`). `--fresh` collapses it to zero.
+    pub fn max_age(&self, bound_secs: u64) -> FreshnessRequirement {
+        FreshnessRequirement::MaxAge(std::time::Duration::from_secs(if self.force_fresh {
+            0
+        } else {
+            bound_secs
+        }))
+    }
     /// Production stack over the default store location (or an explicit
     /// directory).
     pub fn open(
@@ -82,6 +95,7 @@ impl Evidence {
             rdap: RdapCollector { http: http.clone() },
             tls: TlsCollector { connector: tls },
             http_executor: http,
+            force_fresh: false,
         }
     }
 

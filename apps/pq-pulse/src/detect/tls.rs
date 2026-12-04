@@ -10,7 +10,6 @@
 
 use pq_core::evidence::collectors::tls::session_to_observation;
 use pq_core::evidence::collectors::tls_connector::TlsUpgradedSession;
-use pq_core::evidence::freshness::FreshnessRequirement;
 
 use super::DetectError;
 use crate::evidence::Evidence;
@@ -33,23 +32,31 @@ pub(crate) fn probe(
         .map_err(DetectError::from)?;
     let outcome = evidence
         .scan
-        .collect(
-            &evidence.tls,
-            req,
-            FreshnessRequirement::MaxAge(std::time::Duration::from_secs(POLICY_BOUND_SECS)),
-        )
+        .collect(&evidence.tls, req, evidence.max_age(POLICY_BOUND_SECS))
         .map_err(DetectError::from)?;
     let observation = outcome.data.ok_or_else(|| {
         DetectError::Evidence(pq_core::evidence::Error::Misuse(format!(
             "no TLS observation stored for {host}"
         )))
     })?;
-    Ok(tls_session_from_observation(&observation))
+    let cached = outcome.usage == pq_core::evidence::store::Usage::Cached;
+    let measured_at = outcome
+        .observation
+        .as_ref()
+        .and_then(|obs| obs.observed_at_time())
+        .map(|t| t.with_timezone(&chrono::Local));
+    Ok(tls_session_from_observation(
+        &observation,
+        cached,
+        measured_at,
+    ))
 }
 
 /// Map the shared observation onto the report model.
 pub(crate) fn tls_session_from_observation(
     observation: &pq_core::evidence::collectors::tls::TlsObservation,
+    cached: bool,
+    measured_at: Option<chrono::DateTime<chrono::Local>>,
 ) -> (TlsSession, Option<Vec<u8>>) {
     let session = &observation.session;
     let leaf = session.chain.first().cloned();
@@ -61,6 +68,8 @@ pub(crate) fn tls_session_from_observation(
                 symmetric_alg: SymmetricAlg::from_suite_name(&session.cipher_suite),
                 cert_issue: session.cert_issue.clone(),
             },
+            cached,
+            measured_at,
         },
         leaf,
     )
@@ -97,6 +106,8 @@ pub(crate) fn upgrade(
             symmetric_alg: SymmetricAlg::from_suite_name(&facts.cipher_suite),
             cert_issue: facts.cert_issue.clone(),
         },
+        cached: false,
+        measured_at: None,
     };
     Ok((session, leaf_der, upgraded))
 }
