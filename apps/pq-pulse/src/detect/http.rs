@@ -35,22 +35,60 @@ pub(crate) fn probe_http(
         FreshnessRequirement::MaxAge(std::time::Duration::from_secs(POLICY_BOUND_SECS)),
     );
     let Ok(outcome) = outcome else {
-        return (None, None);
+        // TLS endpoint unreachable or certificate does not match the name:
+        // the HTTP page may still carry the organization's own content.
+        return (None, http_page_signals(host));
     };
     // 4xx/5xx responses are still edge responses; keep their headers. The
     // observation preserves them; a stored failure falls back to nothing.
     let Some(observation) = outcome.data else {
-        return (None, None);
+        return (None, http_page_signals(host));
     };
     let header_names: Vec<String> = observation.headers.iter().map(|(k, _)| k.clone()).collect();
     let evidence_out = http_evidence(&header_names);
     let body = String::from_utf8_lossy(&observation.body).into_owned();
     let page = (!body.is_empty()).then(|| page_signals(&body));
+    let page = page.or_else(|| http_page_signals(host));
     (evidence_out, page)
+}
+
+/// Cap for the plain-HTTP fallback body: sector signals live in the page
+/// head and first kilobyte of text, far below this bound.
+const HTTP_FALLBACK_BODY_CAP: u64 = 512 * 1024;
+
+/// Page signals from the plain-HTTP index page. Some small sites serve
+/// their content only over HTTP: their TLS endpoint terminates on a
+/// shared-hosting certificate that does not match the scanned name, so
+/// the verified HTTPS attempt yields no body at all. The HTTP page is
+/// then the only representation of the organization's own content —
+/// used for sector signals only, never as TLS measurement evidence.
+/// Parking shells (hosting framesets) parse to empty signals and are
+/// dropped here.
+fn http_page_signals(host: &str) -> Option<PageSignals> {
+    use std::io::Read as _;
+    let agent: ureq::Agent = ureq::AgentBuilder::new()
+        .timeout(std::time::Duration::from_secs(10))
+        .build();
+    let response = agent.get(&format!("http://{host}/")).call().ok()?;
+    let mut body = Vec::new();
+    response
+        .into_reader()
+        .take(HTTP_FALLBACK_BODY_CAP)
+        .read_to_end(&mut body)
+        .ok()?;
+    let page = page_signals(&String::from_utf8_lossy(&body));
+    (!page.is_empty()).then_some(page)
 }
 
 pub(crate) fn page_signals(html: &str) -> PageSignals {
     let lower = ascii_lower(html);
+
+    // Frameset documents carry none of the organization's own content —
+    // they are shells (often hosting parking pages) pointing elsewhere.
+    // Their stray anchor text would only mislead the sector classifier.
+    if lower.contains("<frameset") {
+        return PageSignals::default();
+    }
 
     let title = tag_contents(html, &lower, "<title", "</title>");
     let meta_description = meta_content(html, &lower, "name", "description");
@@ -274,6 +312,19 @@ mod tests {
 
     fn names(list: &[&str]) -> Vec<String> {
         list.iter().map(|name| name.to_string()).collect()
+    }
+
+    #[test]
+    fn parking_frameset_parses_to_empty_signals() {
+        // Shared-hosting parking shells (a frameset pointing at the
+        // provider's landing page) must yield no signals at all — the
+        // HTTP fallback drops them instead of feeding hosting copy to
+        // the sector classifier.
+        let frameset = r#"<!DOCTYPE html PUBLIC "-//W3C//DTD HTML 4.01 Frameset//EN">
+<HTML><HEAD><TITLE></TITLE></HEAD>
+<FRAMESET ROWS="*"><FRAME NORESIZE SRC="http://www.kei.pl/landing/domyslna">
+<NOFRAMES><BODY><A HREF="http://www.kei.pl">Kei.pl</A></BODY></NOFRAMES></FRAMESET></HTML>"#;
+        assert!(page_signals(frameset).is_empty());
     }
 
     #[test]
