@@ -28,13 +28,25 @@ struct CountingHttp {
 impl HttpExecutor for CountingHttp {
     fn execute(&self, req: &HttpRequest) -> Result<HttpResponse, HttpExecError> {
         self.requests.lock().unwrap().push(req.url.clone());
+        // The IANA bootstrap files must be real JSON: an unparseable
+        // bootstrap is never stored as usable, so every run would
+        // legitimately re-fetch it and the zero-network assertion would
+        // fail for the wrong reason.
+        let body = if req
+            .url
+            .starts_with(pq_core::evidence::collectors::rdap::IANA_BOOTSTRAP_BASE)
+        {
+            br#"{"services": [[["com"], ["https://rdap.verisign.com/com/v1/"]]]}"#.to_vec()
+        } else {
+            b"<html><title>Firm</title></html>".to_vec()
+        };
         Ok(HttpResponse {
             status: 200,
             headers: vec![
                 ("server".into(), "cloudflare".into()),
                 ("content-type".into(), "text/html".into()),
             ],
-            body: b"<html><title>Firm</title></html>".to_vec(),
+            body,
             final_url: "https://example.com/".into(),
             redirect_chain: vec![],
         })
