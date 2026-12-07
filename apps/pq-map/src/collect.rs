@@ -20,6 +20,9 @@ pub struct Options {
     pub refresh: bool,
     pub probe: bool,
     pub ports: Option<Vec<u16>>,
+    /// `--certs`/`--hosts`/`--summary` render only the CT snapshot; skip
+    /// the DNS sweep, host resolution and TLS probing entirely.
+    pub certs_only: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -42,6 +45,22 @@ pub async fn collect(
     let outcome = fetch::obtain(domain, cfg, opts.refresh, ev).await?;
     let certs = outcome.certs;
     let ct_stats = ct_stats(&certs);
+
+    if opts.certs_only {
+        // Cert-table modes: the state they render is the CT snapshot.
+        // No DNS discovery, no resolution, no probing, no sweep.
+        return Ok(DomainState {
+            domain: domain.to_string(),
+            checked_at: chrono::Local::now(),
+            provenance: outcome.provenance,
+            ct_stats,
+            certs,
+            hosts: Default::default(),
+            srv: Vec::new(),
+            https: Vec::new(),
+            mx: Vec::new(),
+        });
+    }
 
     // 2. DNS: SRV sweep + SVCB/HTTPS on the apex (store-backed collections).
     let discovery = dns::discover(domain, ev).await;

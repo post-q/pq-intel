@@ -202,6 +202,7 @@ async fn second_run_performs_zero_network_requests() {
             refresh: false,
             probe: true,
             ports: None,
+            certs_only: false,
         },
         &ev,
     )
@@ -223,6 +224,7 @@ async fn second_run_performs_zero_network_requests() {
             refresh: false,
             probe: true,
             ports: None,
+            certs_only: false,
         },
         &ev2,
     )
@@ -297,6 +299,7 @@ async fn ports_sweep_runs_the_shared_collector() {
         refresh: false,
         probe: true,
         ports: Some(vec![open_port]),
+        certs_only: false,
     };
     let state1 = pq_map::collect::collect("localhost", &cfg, &opts, &ev)
         .await

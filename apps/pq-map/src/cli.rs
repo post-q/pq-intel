@@ -141,6 +141,14 @@ pub fn run() -> i32 {
         }
     };
 
+    let certs_only = matches!(
+        mode,
+        Mode::Certs | Mode::Hosts | Mode::Summary
+    );
+    if certs_only && ports.is_some() {
+        eprintln!("ERROR: --ports applies to the default map view only");
+        return 2;
+    }
     let collected = runtime.block_on(collect::collect(
         &domain,
         &cfg,
@@ -148,6 +156,7 @@ pub fn run() -> i32 {
             refresh,
             probe,
             ports,
+            certs_only,
         },
         &ev,
     ));
