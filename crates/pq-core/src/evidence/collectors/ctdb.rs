@@ -380,11 +380,17 @@ impl Collector for CtdbCollector {
         let fetched = self.drive.block_on(async {
             let mut session = self.session.lock().await;
             let rows = session.fetch_rows(&req.domain, &self.cfg).await?;
-            let mut ids: Vec<u64> = rows.iter().map(|r| r.cert_id as u64).collect();
-            // One row per (cert, CT log) — the same cert id repeats; walk
-            // each distinct id once.
-            ids.sort_unstable();
-            ids.dedup();
+            // One walk per DISTINCT certificate, matching the read side:
+            // a log entry pair (precert + final cert) shares a serial but
+            // has two ids; consumers read the chain of the cert's first
+            // row id (pq-map: `ct_ids.first()`). Walk exactly those ids.
+            let mut ids: Vec<u64> = Vec::new();
+            let mut seen: std::collections::BTreeSet<&str> = Default::default();
+            for row in &rows {
+                if seen.insert(row.serial.as_str()) {
+                    ids.push(row.cert_id as u64);
+                }
+            }
             let chains = chain_rows(&mut session, &ids, &self.cfg).await;
             Ok::<_, String>((rows, chains))
         });
