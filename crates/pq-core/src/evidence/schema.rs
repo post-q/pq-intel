@@ -153,9 +153,11 @@ mod tests {
         assert_eq!(policies_after, policies_before, "no seed duplicated");
     }
 
-    /// The certwatch chain walk (`ct-chain`) must follow the identical
-    /// refresh rule as the certwatch DB read (`ct-db`): same rule, not a
-    /// separate one. Any drift between the two seed rows is a bug.
+    /// The `ct-chain` kind no longer has a collector — the chain walk
+    /// rides the `ct-db` crawl. Stores may still hold ct-chain
+    /// observations from before; their refresh row stays seeded, and
+    /// identical to `ct-db`'s rule so re-reading those stores stays
+    /// honest. Any drift between the two rows is a bug.
     #[test]
     fn ct_chain_policy_mirrors_ct_db() {
         let conn = Connection::open_in_memory().unwrap();

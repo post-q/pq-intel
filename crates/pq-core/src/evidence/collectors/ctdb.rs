@@ -380,7 +380,11 @@ impl Collector for CtdbCollector {
         let fetched = self.drive.block_on(async {
             let mut session = self.session.lock().await;
             let rows = session.fetch_rows(&req.domain, &self.cfg).await?;
-            let ids: Vec<u64> = rows.iter().map(|r| r.cert_id as u64).collect();
+            let mut ids: Vec<u64> = rows.iter().map(|r| r.cert_id as u64).collect();
+            // One row per (cert, CT log) — the same cert id repeats; walk
+            // each distinct id once.
+            ids.sort_unstable();
+            ids.dedup();
             let chains = chain_rows(&mut session, &ids, &self.cfg).await;
             Ok::<_, String>((rows, chains))
         });

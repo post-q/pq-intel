@@ -4,16 +4,10 @@ use std::sync::Arc;
 use chrono::Utc;
 
 use pq_core::evidence::FreshnessRequirement;
-use pq_core::evidence::collector::CollectionError;
-use pq_core::evidence::collector::Collector;
 use pq_core::evidence::collectors::ct::{CtCollector, CtRequest, CtShRow};
-use pq_core::evidence::collectors::ctdb::{
-    CertwatchConfig, CtdbCollector, CtdbRequest, DbRow, Session,
-};
+use pq_core::evidence::collectors::ctdb::{CertwatchConfig, CtdbCollector, CtdbRequest, DbRow};
 use pq_core::evidence::key::CollectionRequest;
 use pq_core::evidence::observation::StoredObservation;
-use pq_core::evidence::observation::{RawArtifact, RawObservation};
-use pq_core::evidence::scan::Scan;
 
 use crate::config::Config;
 use crate::model::{Certificate, Provenance};
@@ -99,14 +93,14 @@ fn obtain_blocking(
         Ok(outcome) => {
             let Some(rows) = outcome.data else {
                 eprintln!("CT: certwatch DB returned no usable certificates");
-                return http_fallback(domain, cfg, ev, requirement, rt);
+                return http_fallback(domain, ev, requirement);
             };
             let certs = ct::certificates_from_db(&rows, Utc::now());
             if certs.is_empty() {
                 eprintln!("CT: certwatch DB returned no usable certificates");
-                return http_fallback(domain, cfg, ev, requirement, rt);
+                return http_fallback(domain, ev, requirement);
             }
-            let certs = attach_chains(domain, refresh, certs, cfg, ev, rt);
+            let certs = attach_chains(certs, outcome.observation.as_ref(), ev);
             return Ok(FetchOutcome {
                 certs,
                 provenance: Provenance::Fresh,
@@ -115,17 +109,15 @@ fn obtain_blocking(
         }
         Err(e) => eprintln!("CT: falling back to crt.sh HTTP: {e}"),
     }
-    http_fallback(domain, cfg, ev, requirement, rt)
+    http_fallback(domain, ev, requirement)
 }
 
 /// crt.sh HTTP via the shared CT collector, then the store's last success
 /// as the stale fallback.
 fn http_fallback(
     domain: &str,
-    cfg: &Config,
     ev: &crate::store::MapEvidence,
     requirement: FreshnessRequirement,
-    rt: &tokio::runtime::Handle,
 ) -> Result<FetchOutcome, Error> {
     let req = CtRequest::domain(domain).map_err(|_| Error::NoCtData)?;
     let collector = CtCollector {
@@ -159,7 +151,6 @@ fn http_fallback(
         if certs.is_empty() {
             eprintln!("CT: crt.sh returned no certificates for {domain}");
         }
-        let certs = attach_chains(domain, true, certs, cfg, ev, rt);
         Ok(FetchOutcome {
             certs,
             provenance: Provenance::Fresh,
@@ -211,7 +202,16 @@ fn certs_from_stored(
                     .ok()?,
             )
             .ok()?;
-            let certs = ct::certificates_from_db(&rows, now);
+            let mut certs = ct::certificates_from_db(&rows, now);
+            // The chain walk rode the same crawl: leaf id → signing path,
+            // stored as the observation's `ct_chains` artifact.
+            if let Ok(chains) = ctdb::chains_from_observation(&ev.store, obs) {
+                for cert in certs.values_mut() {
+                    if let Some(id) = cert.ct_ids.first() {
+                        cert.chain = chains.get(id).cloned().unwrap_or_default();
+                    }
+                }
+            }
             (!certs.is_empty()).then_some(certs)
         }
         "ct" => {
@@ -228,148 +228,27 @@ fn certs_from_stored(
     }
 }
 
-/// CT chain lookups (certwatch DB) for one domain, cached as their own
-/// collection.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ChainRequest {
-    pub domain: String,
-}
-
-impl ChainRequest {
-    pub fn new(domain: &str) -> Option<Self> {
-        let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
-        (!domain.is_empty()).then_some(Self { domain })
-    }
-}
-
-impl CollectionRequest for ChainRequest {
-    const KIND: &'static str = "ct-chain";
-    fn write_canonical(&self, w: &mut pq_core::evidence::key::CanonicalWriter) {
-        w.str_field("domain", &self.domain);
-    }
-    fn stored_params(&self) -> serde_json::Value {
-        serde_json::json!({ "domain": self.domain })
-    }
-}
-
-/// Live certwatch chain read for the current leaf set, recorded as a
-/// collection. The cache key is the domain (chain content follows the CT
-/// snapshot); the live leaf ids ride on the collector.
-pub struct ChainCollector {
-    pub cfg: Config,
-    pub drive: std::sync::Arc<pq_core::evidence::collectors::ctdb::Drive>,
-    /// Current cert leaf ids, queried on a cache miss.
-    pub leaf_ids: Vec<u64>,
-}
-
-impl Collector for ChainCollector {
-    type Request = ChainRequest;
-    type Output = BTreeMap<u64, Vec<ctdb::ChainEntry>>;
-
-    fn collect(
-        &self,
-        _scan: &Scan,
-        _req: &Self::Request,
-        _prior: Option<&StoredObservation>,
-    ) -> Result<RawObservation, CollectionError> {
-        let chains = self
-            .drive
-            .block_on(async {
-                let cw = certwatch_cfg(&self.cfg);
-                let mut session = Session::new(&cw);
-                ctdb::chain_rows(&mut session, &self.leaf_ids, &cw).await
-            })
-            .map_err(|e| CollectionError::Error {
-                native: None,
-                message: format!("certwatch chains: {e}"),
-            })?;
-        if chains.is_empty() {
-            return Err(CollectionError::NotFound {
-                native: Some("certwatch: no chains".into()),
-            });
-        }
-        let bytes = serde_json::to_vec(&chains).map_err(|e| CollectionError::Error {
-            native: None,
-            message: format!("serialize chains: {e}"),
-        })?;
-        let mut observation = RawObservation::success(serde_json::json!({ "source": "db" }));
-        observation.artifacts.push(RawArtifact {
-            role: "ct_chains".into(),
-            bytes,
-            content_type: "application/json; role=certwatch-chains".into(),
-        });
-        Ok(observation)
-    }
-
-    fn decode(
-        &self,
-        store: &pq_core::evidence::Store,
-        obs: &StoredObservation,
-    ) -> pq_core::evidence::Result<Self::Output> {
-        let artifact = obs.artifact_by_role("ct_chains").ok_or_else(|| {
-            pq_core::evidence::error::Error::Misuse(format!(
-                "chain observation {} has no ct_chains artifact",
-                obs.id
-            ))
-        })?;
-        let chains: BTreeMap<u64, Vec<ctdb::ChainEntry>> =
-            serde_json::from_slice(&store.read_artifact(artifact)?)?;
-        Ok(chains)
-    }
-}
-
-/// Leaf ids for the chain query ride on the collector (see
-/// `ChainCollector`); nothing to precompute here.
+/// Attach the signing paths of the snapshot's own observation: the chain
+/// walk rode the same crawl and connection (see `CtdbCollector`), stored
+/// as the `ct_chains` artifact. No second query, no second connection.
+/// `None` (or a pre-chain-walk observation) leaves the chains empty.
 fn attach_chains(
-    domain: &str,
-    refresh: bool,
     mut certs: BTreeMap<String, Certificate>,
-    cfg: &Config,
+    db_obs: Option<&StoredObservation>,
     ev: &crate::store::MapEvidence,
-    rt: &tokio::runtime::Handle,
 ) -> BTreeMap<String, Certificate> {
-    let leaf_ids: Vec<u64> = {
-        let mut ids: Vec<u64> = certs
-            .values()
-            .filter_map(|c| c.ct_ids.first().copied())
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
-    };
-    if leaf_ids.is_empty() {
-        return certs;
-    }
-
-    let requirement = if refresh {
-        FreshnessRequirement::Refresh
-    } else {
-        FreshnessRequirement::MaxAge(std::time::Duration::from_secs(cfg.cache_ttl))
-    };
-    #[derive(Clone)]
-    struct _Req;
-    let _ = _Req;
-
-    let Some(req) = ChainRequest::new(domain) else {
+    let Some(obs) = db_obs else {
         return certs;
     };
-    let collector = ChainCollector {
-        cfg: cfg.clone(),
-        drive: Arc::new(pq_core::evidence::collectors::ctdb::Drive::Handle(
-            rt.clone(),
-        )),
-        leaf_ids,
-    };
-    match ev.scan.collect(&collector, req, requirement) {
-        Ok(outcome) => {
-            let chains = outcome.data.unwrap_or_default();
+    match ctdb::chains_from_observation(&ev.store, obs) {
+        Ok(chains) => {
             for cert in certs.values_mut() {
                 if let Some(id) = cert.ct_ids.first() {
                     cert.chain = chains.get(id).cloned().unwrap_or_default();
                 }
             }
         }
-        Err(e) => eprintln!("CT: chain query failed, proceeding without stored chains: {e}"),
+        Err(e) => eprintln!("CT: chains artifact unreadable, proceeding without chains: {e}"),
     }
     certs
 }
