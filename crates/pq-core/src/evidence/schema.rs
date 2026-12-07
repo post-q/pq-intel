@@ -37,6 +37,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
             Step::Sql(include_str!("migrations/1795774756.sql")),
         ],
     ),
+    (
+        1_796_635_200,
+        &[Step::Sql(include_str!("migrations/1796635200.sql"))],
+    ),
 ];
 
 /// **Low-level seam.** Apply the store's versioned migrations to a raw
@@ -147,5 +151,26 @@ mod tests {
             .query_row("SELECT COUNT(*) FROM refresh_policies", [], |r| r.get(0))
             .unwrap();
         assert_eq!(policies_after, policies_before, "no seed duplicated");
+    }
+
+    /// The certwatch chain walk (`ct-chain`) must follow the identical
+    /// refresh rule as the certwatch DB read (`ct-db`): same rule, not a
+    /// separate one. Any drift between the two seed rows is a bug.
+    #[test]
+    fn ct_chain_policy_mirrors_ct_db() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrate(&conn).unwrap();
+        let mut stmt = conn
+            .prepare(
+                "SELECT fresh_for_secs, allow_stale, stale_for_secs, ttl_min_secs, ttl_max_secs
+                 FROM refresh_policies WHERE kind = ?1 AND name = 'default'",
+            )
+            .unwrap();
+        let mut row = |kind: &str| -> Result<[Option<i64>; 5], rusqlite::Error> {
+            stmt.query_row([kind], |r| {
+                Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?])
+            })
+        };
+        assert_eq!(row("ct-chain").unwrap(), row("ct-db").unwrap());
     }
 }

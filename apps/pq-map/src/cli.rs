@@ -74,11 +74,20 @@ pub fn run() -> i32 {
                 }
                 ports = Some(list);
             }
-            "--summary" => mode = Mode::Summary,
-            "--hosts" => mode = Mode::Hosts,
-            "--certs" => mode = Mode::Certs,
-            "--graph" => mode = Mode::Graph,
-            "--json" => mode = Mode::Json,
+            "--summary" | "--hosts" | "--certs" | "--graph" | "--json" => {
+                if mode != Mode::Combined {
+                    eprintln!("ERROR: pick one output mode, not several");
+                    eprint!("{USAGE}");
+                    return 2;
+                }
+                mode = match arg.as_str() {
+                    "--summary" => Mode::Summary,
+                    "--hosts" => Mode::Hosts,
+                    "--certs" => Mode::Certs,
+                    "--graph" => Mode::Graph,
+                    _ => Mode::Json,
+                };
+            }
             "-h" | "--help" => {
                 print!("{USAGE}");
                 return 0;
