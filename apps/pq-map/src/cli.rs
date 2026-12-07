@@ -141,10 +141,7 @@ pub fn run() -> i32 {
         }
     };
 
-    let certs_only = matches!(
-        mode,
-        Mode::Certs | Mode::Hosts | Mode::Summary
-    );
+    let certs_only = matches!(mode, Mode::Certs | Mode::Hosts | Mode::Summary);
     if certs_only && ports.is_some() {
         eprintln!("ERROR: --ports applies to the default map view only");
         return 2;
