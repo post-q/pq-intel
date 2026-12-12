@@ -221,6 +221,9 @@ pub struct CertEvidence {
     /// Canonical leaf public-key name: `RSA-2048`, `EC-256`, `Ed25519`;
     /// `None` when the key type or size is not recognized.
     pub key_name: Option<String>,
+    /// Named elliptic curve of the leaf public key (`P-256`, `P-384`,
+    /// `P-521`); `None` for non-EC keys and unrecognized curves.
+    pub curve: Option<String>,
     /// Leaf validity window, UTC.
     pub not_before: chrono::DateTime<chrono::Utc>,
     pub not_after: chrono::DateTime<chrono::Utc>,
@@ -895,6 +898,7 @@ pub fn fixture() -> DomainReport {
             not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
             not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
             key_name: None,
+                curve: None,
         }),
         http: Some(HttpEvidence {
             header: "X-Akamai-Request-ID".to_string(),
@@ -1058,6 +1062,7 @@ mod tests {
                 not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
                 not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
                 key_name: None,
+                curve: None,
             }),
             asn: Some(AsnEvidence {
                 asn: "AS20940 AKAMAI-ASN1".to_string(),
@@ -1168,6 +1173,7 @@ mod tests {
                 not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
                 not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
                 key_name: None,
+                curve: None,
             }),
             ..Default::default()
         };
@@ -1330,6 +1336,7 @@ mod tests {
                 not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
                 not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
                 key_name: None,
+                curve: None,
             }),
             ..Default::default()
         };
@@ -1357,6 +1364,7 @@ mod tests {
                 not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
                 not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
                 key_name: None,
+                curve: None,
             }),
             ..Default::default()
         };

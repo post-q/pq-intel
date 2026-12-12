@@ -78,6 +78,14 @@ pub(crate) fn parse_cert_evidence(cert_der: &[u8]) -> Option<CertEvidence> {
         _ => None,
     };
     let key_name = cert_key_name(Some(&pubkey_alg), key_size, pubkey_curve);
+    let curve = pubkey_curve
+        .map(|c| match c {
+            "P256" => "P-256",
+            "P384" => "P-384",
+            "P521" => "P-521",
+            other => other,
+        })
+        .map(String::from);
 
     Some(CertEvidence {
         name,
@@ -88,6 +96,7 @@ pub(crate) fn parse_cert_evidence(cert_der: &[u8]) -> Option<CertEvidence> {
         sig_alg: sig_alg_from_der(cert_der)
             .unwrap_or_else(|| cert.signature_algorithm.algorithm.to_string()),
         key_name,
+        curve,
         not_before: utc(cert.validity().not_before.timestamp()),
         not_after: utc(cert.validity().not_after.timestamp()),
     })

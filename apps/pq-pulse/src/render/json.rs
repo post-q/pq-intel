@@ -41,6 +41,9 @@ struct CertDto<'a> {
     /// Canonical public-key name (`RSA-2048`, `EC-256`, `Ed25519`);
     /// `null` when the key type or size is not recognized.
     key: Option<&'a str>,
+    /// Named elliptic curve (`P-256`, ...); `null` for non-EC keys and
+    /// unrecognized curves.
+    curve: Option<&'a str>,
     /// Leaf validity window, UTC (RFC 3339).
     not_before: String,
     not_after: String,
@@ -171,6 +174,7 @@ impl JsonRenderer {
             issuer: cert.issuer_cn.as_deref(),
             sig_alg: &cert.sig_alg,
             key: cert.key_name.as_deref(),
+            curve: cert.curve.as_deref(),
             not_before: cert.not_before.to_rfc3339(),
             not_after: cert.not_after.to_rfc3339(),
             cert_issue: session.facts.cert_issue.as_deref(),
@@ -467,6 +471,7 @@ mod tests {
                     not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
                     not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
                     key_name: None,
+                curve: None,
                 }),
                 rdap: Some(crate::model::RdapEvidence {
                     netname: "ALLEGRO-NET".to_string(),
@@ -537,6 +542,7 @@ mod tests {
                     not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
                     not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
                     key_name: None,
+                curve: None,
                 }),
                 ..Default::default()
             },
