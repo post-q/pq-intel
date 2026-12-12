@@ -216,6 +216,14 @@ pub struct CertEvidence {
     pub issuer_cn: Option<String>,
     /// Subject organization attribute (O=), when present.
     pub org: Option<String>,
+    /// Leaf signature algorithm OID name ("sha256WithRSAEncryption", ...).
+    pub sig_alg: String,
+    /// Canonical leaf public-key name: `RSA-2048`, `EC-256`, `Ed25519`;
+    /// `None` when the key type or size is not recognized.
+    pub key_name: Option<String>,
+    /// Leaf validity window, UTC.
+    pub not_before: chrono::DateTime<chrono::Utc>,
+    pub not_after: chrono::DateTime<chrono::Utc>,
 }
 
 /// A vendor-specific HTTP response header observed on a live request.
@@ -883,6 +891,10 @@ pub fn fixture() -> DomainReport {
             names: vec!["www.citi.com".to_string(), "citibankonline.pl".to_string()],
             issuer_cn: Some("DigiCert TLS RSA SHA256 2020 CA1".to_string()),
             org: None,
+            sig_alg: "sha256WithRSAEncryption".to_string(),
+            not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+            not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+            key_name: None,
         }),
         http: Some(HttpEvidence {
             header: "X-Akamai-Request-ID".to_string(),
@@ -1042,6 +1054,10 @@ mod tests {
                 names: vec!["mail.example.com".to_string()],
                 issuer_cn: Some("DigiCert Global CA".to_string()),
                 org: None,
+                sig_alg: "sha256WithRSAEncryption".to_string(),
+                not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+                not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                key_name: None,
             }),
             asn: Some(AsnEvidence {
                 asn: "AS20940 AKAMAI-ASN1".to_string(),
@@ -1148,6 +1164,10 @@ mod tests {
                 names: vec!["edge.example.com.akamaiedge.net".to_string()],
                 issuer_cn: None,
                 org: None,
+                sig_alg: "sha256WithRSAEncryption".to_string(),
+                not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+                not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                key_name: None,
             }),
             ..Default::default()
         };
@@ -1306,6 +1326,10 @@ mod tests {
                 names: vec!["mail.example.com".to_string()],
                 issuer_cn: None,
                 org: None,
+                sig_alg: "sha256WithRSAEncryption".to_string(),
+                not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+                not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                key_name: None,
             }),
             ..Default::default()
         };
@@ -1329,6 +1353,10 @@ mod tests {
                 names: vec!["www.othername.org".to_string(), "ACME-CA".to_string()],
                 issuer_cn: Some("ACME-CA".to_string()),
                 org: None,
+                sig_alg: "sha256WithRSAEncryption".to_string(),
+                not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+                not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                key_name: None,
             }),
             ..Default::default()
         };

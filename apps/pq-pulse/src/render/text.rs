@@ -61,6 +61,24 @@ impl Renderer for TextRenderer {
                         "valid"
                     },
                 ));
+                if let Some(cert) = &report.evidence.cert {
+                    if let Some(issuer) = &cert.issuer_cn {
+                        lines.push(row(4, "issuer", issuer));
+                    }
+                    lines.push(row(4, "signature", &cert.sig_alg));
+                    if let Some(key) = &cert.key_name {
+                        lines.push(row(4, "key", key));
+                    }
+                    lines.push(row(
+                        4,
+                        "validity",
+                        &format!(
+                            "{} .. {}",
+                            cert.not_before.format("%Y-%m-%d"),
+                            cert.not_after.format("%Y-%m-%d")
+                        ),
+                    ));
+                }
             }
         }
 
@@ -469,6 +487,10 @@ mod tests {
                     names: vec![host.to_string()],
                     issuer_cn: None,
                     org: None,
+                    sig_alg: "sha256WithRSAEncryption".to_string(),
+                    not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+                    not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                    key_name: None,
                 }),
                 ptr: Some(PtrEvidence {
                     record: format!("ptr.{host}"),

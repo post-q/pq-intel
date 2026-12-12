@@ -31,6 +31,24 @@ struct TlsDto<'a> {
 }
 
 #[derive(Serialize)]
+struct CertDto<'a> {
+    /// Leaf subject CN as observed.
+    name: &'a str,
+    /// Issuer CN; `null` when the issuer carries no CN attribute.
+    issuer: Option<&'a str>,
+    /// Leaf signature algorithm OID name, e.g. `sha256WithRSAEncryption`.
+    sig_alg: &'a str,
+    /// Canonical public-key name (`RSA-2048`, `EC-256`, `Ed25519`);
+    /// `null` when the key type or size is not recognized.
+    key: Option<&'a str>,
+    /// Leaf validity window, UTC (RFC 3339).
+    not_before: String,
+    not_after: String,
+    /// Same value as `tls.cert_issue`, so this block is self-contained.
+    cert_issue: Option<&'a str>,
+}
+
+#[derive(Serialize)]
 struct InfrastructureDto {
     owner: &'static str,
     operator: Option<String>,
@@ -84,6 +102,9 @@ struct ReportDto<'a> {
     measured_at: Option<String>,
     resolved_ip: Option<String>,
     tls: Option<TlsDto<'a>>,
+    /// Served leaf certificate facts; `null` when TLS is unavailable or
+    /// the chain did not parse.
+    cert: Option<CertDto<'a>>,
     evidence: Vec<SignalDto<'a>>,
     infrastructure: InfrastructureDto,
     termination: TerminationDto,
@@ -127,6 +148,7 @@ impl JsonRenderer {
                     cert_issue: session.facts.cert_issue.as_deref(),
                 }),
             },
+            cert: Self::cert_dto(report),
             evidence: Self::signal_dtos(report),
             infrastructure: Self::infrastructure_dto(&report.infrastructure),
             termination: Self::termination_dto(&report.termination),
@@ -134,6 +156,25 @@ impl JsonRenderer {
             sector: report.sector.as_ref().map(|sector| sector.as_str()),
             email: report.email.as_ref().map(Self::email_dto),
         }
+    }
+
+    /// The served leaf certificate, self-contained: `null` when TLS is
+    /// unavailable or the DER did not parse.
+    fn cert_dto(report: &DomainReport) -> Option<CertDto<'_>> {
+        let session = match &report.tls {
+            TlsState::Tls(session) => session,
+            TlsState::Unavailable => return None,
+        };
+        let cert = report.evidence.cert.as_ref()?;
+        Some(CertDto {
+            name: &cert.name,
+            issuer: cert.issuer_cn.as_deref(),
+            sig_alg: &cert.sig_alg,
+            key: cert.key_name.as_deref(),
+            not_before: cert.not_before.to_rfc3339(),
+            not_after: cert.not_after.to_rfc3339(),
+            cert_issue: session.facts.cert_issue.as_deref(),
+        })
     }
 
     fn infrastructure_dto(infrastructure: &Infrastructure) -> InfrastructureDto {
@@ -422,6 +463,10 @@ mod tests {
                     names: vec!["edge.business.allegro.pl".to_string()],
                     issuer_cn: None,
                     org: None,
+                    sig_alg: "sha256WithRSAEncryption".to_string(),
+                    not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+                    not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                    key_name: None,
                 }),
                 rdap: Some(crate::model::RdapEvidence {
                     netname: "ALLEGRO-NET".to_string(),
@@ -488,6 +533,10 @@ mod tests {
                     names: vec![host.to_string()],
                     issuer_cn: None,
                     org: None,
+                    sig_alg: "sha256WithRSAEncryption".to_string(),
+                    not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
+                    not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
+                    key_name: None,
                 }),
                 ..Default::default()
             },
