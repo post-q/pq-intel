@@ -21,6 +21,7 @@ use crate::render::Renderer;
 
 /// Decision API: named typed questions answered from a JSON state.
 const DECISION_URL: &str = "https://fabryka.ai/v1/systemone";
+const DECISION_MODEL: &str = "basal-3.0-max";
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// Environment variable holding the inference API key.
 pub const API_KEY_ENV: &str = "SEMANTIC_REASONING_API_KEY";
@@ -226,9 +227,15 @@ pub fn decide_sector(
                 if debug {
                     eprintln!("[debug] {domain} error response: {body}");
                 }
-                let detail = serde_json::from_str::<serde_json::Value>(&body)
-                    .ok()
+                let parsed = serde_json::from_str::<serde_json::Value>(&body).ok();
+                let detail = parsed
+                    .as_ref()
                     .and_then(|body| body["error"]["message"].as_str().map(str::to_string))
+                    .or_else(|| {
+                        parsed
+                            .as_ref()
+                            .and_then(|body| body["detail"].as_str().map(str::to_string))
+                    })
                     .unwrap_or_else(|| format!("HTTP {code}"));
                 format!("{detail} (HTTP {code})")
             }
@@ -289,6 +296,7 @@ fn sector_request(metadata: &str) -> serde_json::Value {
     let state = format!("{SECTOR_CONTEXT_PREAMBLE}\n\n{metadata}");
 
     json!({
+        "model": DECISION_MODEL,
         "state": state,
         "questions": {
             SECTOR_QUESTION_NAME: {
@@ -378,9 +386,15 @@ pub fn decide(
                 if debug {
                     eprintln!("[debug] {domain} error response: {body}");
                 }
-                let detail = serde_json::from_str::<serde_json::Value>(&body)
-                    .ok()
+                let parsed = serde_json::from_str::<serde_json::Value>(&body).ok();
+                let detail = parsed
+                    .as_ref()
                     .and_then(|body| body["error"]["message"].as_str().map(str::to_string))
+                    .or_else(|| {
+                        parsed
+                            .as_ref()
+                            .and_then(|body| body["detail"].as_str().map(str::to_string))
+                    })
                     .unwrap_or_else(|| format!("HTTP {code}"));
                 format!("{detail} (HTTP {code})")
             }
@@ -565,6 +579,7 @@ fn state_request(metadata: &str, question: &str) -> serde_json::Value {
     let state = format!("{CONTEXT}\n[metadata]\n{metadata}");
 
     json!({
+        "model": DECISION_MODEL,
         "state": state,
         "questions": {
             QUESTION: {
