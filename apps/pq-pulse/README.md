@@ -25,7 +25,7 @@ $ pq-pulse <domain> --web-only            # skip MX/SMTP, probe 443 only
   files take one domain per line, `#` comments and blank lines are skipped
 - `--semantic-reasoning` adds semantic reasoning to metadata processing.
 
-  Currently in use API is from [Fabryka.AI](https://fabryka.ai/basal) that delivers the `basal-3.0-max` decision model (`basal-2.0-max` was retired 2026-12-16).
+  Currently in use API is from [Fabryka.AI](https://fabryka.ai/basal) that delivers the `basal-2.0-max` decision model (`basal-3.0-max` was withdrawn from the catalog 2026-12-17).
 
   **To use it properly**, you have to provide `SEMANTIC_REASONING_API_KEY`. In the case of Fabryka.AI, this is `FABRYKA_API_KEY`.
 - `--debug` dumps request/response traffic.

@@ -21,7 +21,7 @@ use crate::render::Renderer;
 
 /// Decision API: named typed questions answered from a JSON state.
 const DECISION_URL: &str = "https://fabryka.ai/v1/systemone";
-const DECISION_MODEL: &str = "basal-3.0-max";
+const DECISION_MODEL: &str = "basal-2.0-max";
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// Environment variable holding the inference API key.
 pub const API_KEY_ENV: &str = "SEMANTIC_REASONING_API_KEY";
