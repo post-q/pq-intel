@@ -179,9 +179,6 @@ impl Session {
         what: &str,
     ) -> Result<Vec<SimpleQueryMessage>, String> {
         let mut last_error = String::from("not attempted");
-        // Warm the connection before the first attempt line so the trail
-        // reads connect → query, not the other way round.
-        self.ensure_connected(cfg).await?;
         for attempt in 1..=cfg.retries {
             eprintln!(
                 "CT: querying {what} at {}:{} (attempt {attempt}/{})",
@@ -398,11 +395,6 @@ impl Collector for CtdbCollector {
             native: None,
             message: format!("certwatch: {e}"),
         })?;
-        if rows.is_empty() {
-            return Err(CollectionError::NotFound {
-                native: Some("certwatch: no rows".into()),
-            });
-        }
         let bytes = serde_json::to_vec(&rows).map_err(|e| CollectionError::Error {
             native: None,
             message: format!("serialize rows: {e}"),
