@@ -277,6 +277,228 @@ impl DnsCollector {
     }
 }
 
+impl DnsCollector {
+    fn ask(
+        &self,
+        name: &str,
+        rtype: DnsRecordType,
+        resolver: &ResolverId,
+    ) -> Result<DnsAnswer, CollectionError> {
+        let mut query = Message::new();
+        query.set_recursion_desired(true);
+        let name = hickory_proto::rr::Name::from_utf8(name).map_err(|e| {
+            CollectionError::Error {
+                native: None,
+                message: format!("bad name: {e}"),
+            }
+        })?;
+        query.add_query(hickory_proto::op::Query::query(name, RecordType::from(rtype)));
+        let response = self
+            .transport
+            .exchange(resolver, &query)
+            .map_err(CollectionError::from)?;
+        let rcode = response.response_code();
+        let records: Vec<DnsRecordView> = response.answers().iter().map(record_view).collect();
+        Ok(match rcode {
+            ResponseCode::NoError if records.is_empty() => DnsAnswer {
+                rcode: rcode.to_string(),
+                records,
+                negative: true,
+                negative_ttl: soa_negative_ttl(&response),
+            },
+            ResponseCode::NoError => DnsAnswer {
+                rcode: rcode.to_string(),
+                records,
+                negative: false,
+                negative_ttl: None,
+            },
+            ResponseCode::NXDomain => DnsAnswer {
+                rcode: rcode.to_string(),
+                records,
+                negative: true,
+                negative_ttl: soa_negative_ttl(&response),
+            },
+            other => {
+                return Err(CollectionError::Error {
+                    native: Some(format!("dns:{other}")),
+                    message: format!("resolver returned {other}"),
+                });
+            }
+        })
+    }
+}
+
+/// The v1 DNS capture set: the record types one merged dns collection
+/// covers for a task target (fleet 2026-12-18: one collection per domain,
+/// one leaf in the day tree).
+pub const DNS_CAPTURE_TYPES: [DnsRecordType; 6] = [
+    DnsRecordType::A,
+    DnsRecordType::AAAA,
+    DnsRecordType::CNAME,
+    DnsRecordType::MX,
+    DnsRecordType::NS,
+    DnsRecordType::TXT,
+];
+
+/// One collection per task target: every record type in the capture set
+/// asked against one resolver, one observation carrying all RRsets
+/// (fleet, 2026-12-18: the per-type split made dns 56% of the day tree's
+/// leaves). The A question goes first - an authoritative NXDOMAIN ends the
+/// collection there (the name does not exist; the other types would only
+/// repeat it) - the rest follow only for a live name.
+pub struct DnsSetCollector {
+    pub transport: Arc<dyn DnsTransport>,
+    pub timeout: Duration,
+}
+
+impl DnsSetCollector {
+    pub fn new(transport: Arc<dyn DnsTransport>) -> Self {
+        Self {
+            transport,
+            timeout: Duration::from_secs(3),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DnsSetRequest {
+    pub name: String,
+    pub rtypes: Vec<DnsRecordType>,
+    pub rclass: u16,
+    pub resolver: ResolverId,
+}
+
+impl DnsSetRequest {
+    pub fn new(
+        name: &str,
+        resolver: ResolverId,
+        types: &[DnsRecordType],
+    ) -> Result<Self> {
+        let mut rtypes: Vec<DnsRecordType> = types.to_vec();
+        rtypes.sort_by_key(|t| u16::from(*t));
+        rtypes.dedup();
+        Ok(Self {
+            name: name.to_ascii_lowercase(),
+            rtypes,
+            rclass: DNSClass::IN.into(),
+            resolver,
+        })
+    }
+}
+
+impl CollectionRequest for DnsSetRequest {
+    const KIND: &'static str = "dns";
+    fn write_canonical(&self, w: &mut CanonicalWriter) {
+        w.str_field("name", &self.name);
+        w.str_field(
+            "rtypes",
+            &self
+                .rtypes
+                .iter()
+                .map(|t| u16::from(*t).to_string())
+                .collect::<Vec<_>>()
+                .join(","),
+        );
+        w.u16_field("rclass", self.rclass);
+        w.str_field("resolver", &self.resolver.identity());
+    }
+    fn stored_params(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.name,
+            "rtypes": self.rtypes.iter().map(|t| u16::from(*t)).collect::<Vec<u16>>(),
+            "rclass": self.rclass,
+            "resolver": self.resolver.identity(),
+        })
+    }
+}
+
+impl Collector for DnsSetCollector {
+    type Request = DnsSetRequest;
+    type Output = DnsAnswer;
+
+    fn collect(
+        &self,
+        _scan: &Scan,
+        req: &DnsSetRequest,
+        _prior: Option<&StoredObservation>,
+    ) -> Result<RawObservation, CollectionError> {
+        let asker = DnsCollector {
+            transport: self.transport.clone(),
+            timeout: self.timeout,
+        };
+        let a = req.rtypes.iter().find(|t| **t == DnsRecordType::A);
+        let (mut records, mut negative_ttls) = match a {
+            Some(_) => {
+                let answer = asker.ask(&req.name, DnsRecordType::A, &req.resolver)?;
+                if answer.rcode == ResponseCode::NXDomain.to_string() {
+                    let mut raw = RawObservation::success(serde_json::to_value(&answer)
+                        .map_err(|e| CollectionError::Error {
+                            native: None,
+                            message: format!("dns metadata: {e}"),
+                        })?);
+                    raw.status = ObservationStatus::NotFound;
+                    raw.native_status = Some(format!("dns:{}", answer.rcode));
+                    raw.fresh_hint = answer
+                        .negative_ttl
+                        .map(|t| Duration::from_secs(t as u64));
+                    raw.policy_name = Some("negative".into());
+                    return Ok(raw);
+                }
+                (
+                    answer.records,
+                    answer.negative_ttl.into_iter().collect::<Vec<_>>(),
+                )
+            }
+            None => (Vec::new(), Vec::new()),
+        };
+        for rtype in &req.rtypes {
+            if *rtype == DnsRecordType::A {
+                continue;
+            }
+            let answer = asker.ask(&req.name, *rtype, &req.resolver)?;
+            records.extend(answer.records);
+            if let Some(ttl) = answer.negative_ttl {
+                negative_ttls.push(ttl);
+            }
+        }
+        let negative_ttl = negative_ttls.iter().min().copied();
+        let answer = DnsAnswer {
+            rcode: ResponseCode::NoError.to_string(),
+            records,
+            negative: false,
+            negative_ttl: None,
+        };
+        let metadata = serde_json::to_value(&answer).map_err(|e| CollectionError::Error {
+            native: None,
+            message: format!("dns metadata: {e}"),
+        })?;
+        let mut raw = RawObservation::success(metadata);
+        raw.native_status = Some("dns:NoError".into());
+        raw.fresh_hint = if answer.records.is_empty() {
+            negative_ttl.map(|t| Duration::from_secs(t as u64))
+        } else {
+            answer
+                .records
+                .iter()
+                .map(|r| Duration::from_secs(r.ttl as u64))
+                .min()
+        };
+        Ok(raw)
+    }
+
+    fn decode(&self, _store: &Store, obs: &StoredObservation) -> Result<DnsAnswer> {
+        serde_json::from_value(obs.metadata.clone()).map_err(Into::into)
+    }
+
+    fn policy_name(
+        &self,
+        _req: &DnsSetRequest,
+        _latest_status: Option<ObservationStatus>,
+    ) -> std::borrow::Cow<'static, str> {
+        "default".into()
+    }
+}
+
 impl Collector for DnsCollector {
     type Request = DnsRequest;
     type Output = DnsAnswer;
@@ -287,61 +509,9 @@ impl Collector for DnsCollector {
         req: &DnsRequest,
         _prior: Option<&StoredObservation>,
     ) -> Result<RawObservation, CollectionError> {
-        let mut query = Message::new();
-        query.set_recursion_desired(true);
-        let name =
-            hickory_proto::rr::Name::from_utf8(&req.name).map_err(|e| CollectionError::Error {
-                native: None,
-                message: format!("bad name: {e}"),
-            })?;
-        query.add_query(hickory_proto::op::Query::query(
-            name,
-            RecordType::from(req.rtype),
-        ));
+        let answer = self.ask(&req.name, req.rtype.into(), &req.resolver)?;
 
-        let response = self
-            .transport
-            .exchange(&req.resolver, &query)
-            .map_err(CollectionError::from)?;
-
-        let rcode = response.response_code();
-        let native = format!("dns:{rcode}");
-        let records: Vec<DnsRecordView> = response.answers().iter().map(record_view).collect();
-
-        let answer = match rcode {
-            ResponseCode::NoError => {
-                if records.is_empty() {
-                    // NODATA: valid negative answer.
-                    DnsAnswer {
-                        rcode: rcode.to_string(),
-                        records,
-                        negative: true,
-                        negative_ttl: soa_negative_ttl(&response),
-                    }
-                } else {
-                    DnsAnswer {
-                        rcode: rcode.to_string(),
-                        records,
-                        negative: false,
-                        negative_ttl: None,
-                    }
-                }
-            }
-            ResponseCode::NXDomain => DnsAnswer {
-                rcode: rcode.to_string(),
-                records,
-                negative: true,
-                negative_ttl: soa_negative_ttl(&response),
-            },
-            // SERVFAIL/REFUSED/FORMERR/... : the name's state is unknown, and
-            // the failure is recorded without erasing any prior answer.
-            other => {
-                return Err(CollectionError::Error {
-                    native: Some(format!("dns:{other}")),
-                    message: format!("resolver returned {other}"),
-                });
-            }
-        };
+        let native = format!("dns:{}", answer.rcode);
 
         let status = if answer.negative {
             ObservationStatus::NotFound
@@ -435,6 +605,10 @@ fn hex_or_dump(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evidence::collectors::dns_transport::testing::CannedDnsTransport;
+    use hickory_proto::op::{Message, MessageType, OpCode, Query, ResponseCode};
+    use hickory_proto::rr::rdata::TXT;
+    use hickory_proto::rr::{Name, RData, Record};
 
     #[test]
     fn resolver_identity_distinguishes_sources() {
@@ -478,5 +652,138 @@ mod tests {
         for (prefix, _) in SRV_SERVICES {
             assert!(seen.insert(*prefix), "duplicate SRV prefix {prefix}");
         }
+    }
+
+    fn canned_nxdomain(name: &str) -> Message {
+        let mut m = Message::new();
+        m.set_id(1);
+        m.set_message_type(MessageType::Response);
+        m.set_op_code(OpCode::Query);
+        m.set_response_code(ResponseCode::NXDomain);
+        m.add_query(Query::query(Name::from_utf8(name).unwrap(), RecordType::A));
+        m
+    }
+
+    fn canned_a(name: &str, ip: &str, ttl: u32) -> Message {
+        let mut m = Message::new();
+        m.set_id(1);
+        m.set_message_type(MessageType::Response);
+        m.set_op_code(OpCode::Query);
+        m.set_response_code(ResponseCode::NoError);
+        m.add_query(Query::query(
+            Name::from_utf8(name).unwrap(),
+            RecordType::A,
+        ));
+        m.add_answer(Record::from_rdata(
+            Name::from_utf8(name).unwrap(),
+            ttl,
+            RData::A(ip.parse().unwrap()),
+        ));
+        m
+    }
+
+    fn canned_nodata(name: &str, rtype: RecordType) -> Message {
+        let mut m = Message::new();
+        m.set_id(1);
+        m.set_message_type(MessageType::Response);
+        m.set_op_code(OpCode::Query);
+        m.set_response_code(ResponseCode::NoError);
+        m.add_query(Query::query(
+            Name::from_utf8(name).unwrap(),
+            rtype,
+        ));
+        m
+    }
+
+    fn canned_txt(name: &str, text: &str) -> Message {
+        let mut m = Message::new();
+        m.set_id(1);
+        m.set_message_type(MessageType::Response);
+        m.set_op_code(OpCode::Query);
+        m.set_response_code(ResponseCode::NoError);
+        m.add_query(Query::query(
+            Name::from_utf8(name).unwrap(),
+            RecordType::TXT,
+        ));
+        m.add_answer(Record::from_rdata(
+            Name::from_utf8(name).unwrap(),
+            600,
+            RData::TXT(TXT::new(vec![text.to_string()])),
+        ));
+        m
+    }
+
+    #[test]
+    fn dns_set_nxdomain_ends_the_collection_at_one_query() {
+        let canned = CannedDnsTransport::new(vec![(
+            ("gov.pl".into(), u16::from(RecordType::A)),
+            canned_nxdomain("gov.pl"),
+        )]);
+        let canned = Arc::new(canned);
+        let collector = DnsSetCollector::new(canned.clone());
+        let req = DnsSetRequest::new(
+            "gov.pl",
+            ResolverId::System,
+            &[
+                RecordType::A,
+                RecordType::AAAA,
+                RecordType::CNAME,
+                RecordType::MX,
+                RecordType::NS,
+                RecordType::TXT,
+            ],
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let scan = store
+            .begin_scan("test", serde_json::json!({ "test": true }))
+            .unwrap();
+        let raw = collector.collect(&scan, &req, None).unwrap();
+        assert_eq!(raw.status, ObservationStatus::NotFound);
+        assert_eq!(canned.call_count(), 1, "NXDOMAIN stops after the A query");
+        assert_eq!(raw.metadata["negative"], true);
+    }
+
+    #[test]
+    fn dns_set_merges_the_capture_set_into_one_observation() {
+        let canned = CannedDnsTransport::new(vec![
+            (("gov.pl".into(), u16::from(RecordType::A)), canned_a("gov.pl", "93.184.216.34", 300)),
+            (("gov.pl".into(), u16::from(RecordType::TXT)), canned_txt("gov.pl", "v=spf1 -all")),
+            (("gov.pl".into(), u16::from(RecordType::AAAA)), canned_nodata("gov.pl", RecordType::AAAA)),
+            (("gov.pl".into(), u16::from(RecordType::CNAME)), canned_nodata("gov.pl", RecordType::CNAME)),
+            (("gov.pl".into(), u16::from(RecordType::MX)), canned_nodata("gov.pl", RecordType::MX)),
+            (("gov.pl".into(), u16::from(RecordType::NS)), canned_nodata("gov.pl", RecordType::NS)),
+        ]);
+        let canned = Arc::new(canned);
+        let collector = DnsSetCollector::new(canned.clone());
+        let req = DnsSetRequest::new(
+            "gov.pl",
+            ResolverId::System,
+            &[
+                RecordType::A,
+                RecordType::AAAA,
+                RecordType::CNAME,
+                RecordType::MX,
+                RecordType::NS,
+                RecordType::TXT,
+            ],
+        )
+        .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let scan = store
+            .begin_scan("test", serde_json::json!({ "test": true }))
+            .unwrap();
+        let raw = collector.collect(&scan, &req, None).unwrap();
+        assert_eq!(raw.status, ObservationStatus::Success);
+        let records = raw.metadata["records"].as_array().unwrap();
+        assert_eq!(records.len(), 2, "A + TXT; NODATA types contribute nothing");
+        assert_eq!(
+            raw.fresh_hint,
+            Some(Duration::from_secs(300)),
+            "freshness is the most-expiring RRset's min TTL"
+        );
+        assert_eq!(canned.call_count(), 6, "every type asked for a live name");
     }
 }
