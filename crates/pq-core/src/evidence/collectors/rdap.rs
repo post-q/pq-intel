@@ -122,6 +122,13 @@ impl CollectionRequest for RdapRequest {
     fn stored_params(&self) -> serde_json::Value {
         serde_json::json!({ "target": self.target, "provider": self.provider })
     }
+    fn target(&self) -> Option<&str> {
+        match &self.target {
+            RdapTarget::Domain(d) => Some(d),
+            RdapTarget::Ip(ip) => Some(ip),
+            RdapTarget::Entity(e) => Some(e),
+        }
+    }
 }
 
 /// IANA RDAP bootstrap collection.

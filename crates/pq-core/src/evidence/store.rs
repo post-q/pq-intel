@@ -328,6 +328,7 @@ impl Store {
         scan_id: i64,
         key: &CollectionKey,
         kind: &str,
+        target: Option<&str>,
         params: &serde_json::Value,
         raw: &RawObservation,
         fresh_until: Option<i64>,
@@ -353,9 +354,9 @@ impl Store {
             };
             let collection_id = {
                 conn.execute(
-                    "INSERT INTO collections (collection_key, kind, params, policy_id) VALUES (?1, ?2, ?3, ?4)
+                    "INSERT INTO collections (collection_key, kind, target, params, policy_id) VALUES (?1, ?2, ?3, ?4, ?5)
                      ON CONFLICT(collection_key) DO NOTHING",
-                    rusqlite::params![key.as_bytes().as_slice(), kind, params.to_string(), policy_id],
+                    rusqlite::params![key.as_bytes().as_slice(), kind, target, params.to_string(), policy_id],
                 )?;
                 let id: i64 = conn.query_row(
                     "SELECT id FROM collections WHERE collection_key = ?1",

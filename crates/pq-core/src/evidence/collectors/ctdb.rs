@@ -12,7 +12,9 @@
 
 use crate::evidence::collector::{CollectionError, Collector};
 use crate::evidence::key::{CanonicalWriter, CollectionRequest};
-use crate::evidence::observation::{RawArtifact, RawObservation, StoredObservation};
+use crate::evidence::observation::{
+    ObservationStatus, RawArtifact, RawObservation, StoredObservation,
+};
 use crate::evidence::scan::Scan;
 use crate::evidence::store::Store;
 use serde::{Deserialize, Serialize};
@@ -312,6 +314,9 @@ impl CollectionRequest for CtdbRequest {
     fn stored_params(&self) -> serde_json::Value {
         serde_json::json!({ "domain": self.domain })
     }
+    fn target(&self) -> Option<&str> {
+        Some(&self.domain)
+    }
 }
 
 /// How to drive the async Postgres session. Two legal shapes only:
@@ -399,10 +404,17 @@ impl Collector for CtdbCollector {
             native: None,
             message: format!("serialize rows: {e}"),
         })?;
-        let mut observation = RawObservation::success(serde_json::json!({
-            "source": "db",
-            "row_count": rows.len(),
-        }));
+        let mut observation = RawObservation {
+            status: if rows.is_empty() {
+                ObservationStatus::NotFound
+            } else {
+                ObservationStatus::Success
+            },
+            ..RawObservation::success(serde_json::json!({
+                "source": "db",
+                "row_count": rows.len(),
+            }))
+        };
         observation.artifacts.push(RawArtifact {
             role: "ct_rows".into(),
             bytes,

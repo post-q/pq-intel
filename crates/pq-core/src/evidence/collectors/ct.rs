@@ -83,6 +83,9 @@ impl CollectionRequest for CtRequest {
     fn stored_params(&self) -> serde_json::Value {
         serde_json::json!({ "subject": self.subject, "exclude_expired": self.exclude_expired })
     }
+    fn target(&self) -> Option<&str> {
+        Some(&self.subject)
+    }
 }
 
 /// Pure mapping: certwatch rows → raw observation (shared by the Postgres

@@ -57,6 +57,9 @@ impl CollectionRequest for PortsRequest {
     fn stored_params(&self) -> serde_json::Value {
         serde_json::json!({ "host": self.host, "ports": self.ports })
     }
+    fn target(&self) -> Option<&str> {
+        Some(&self.host)
+    }
 }
 
 /// One swept (ip, port).

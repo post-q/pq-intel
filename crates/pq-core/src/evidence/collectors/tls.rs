@@ -247,6 +247,9 @@ impl CollectionRequest for TlsRequest {
             "client_config": self.endpoint.client_config,
         })
     }
+    fn target(&self) -> Option<&str> {
+        Some(&self.endpoint.host)
+    }
 }
 
 #[cfg(test)]

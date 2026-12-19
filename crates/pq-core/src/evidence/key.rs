@@ -86,6 +86,9 @@ pub trait CollectionRequest: Send + Sync + 'static {
     /// collection row for human inspection. Secrets excluded. The canonical
     /// writer is authoritative; this projection never feeds the key.
     fn stored_params(&self) -> serde_json::Value;
+    fn target(&self) -> Option<&str> {
+        None
+    }
 
     /// The collection identity: BLAKE3 over the versioned canonical form.
     fn key(&self) -> CollectionKey

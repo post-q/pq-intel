@@ -93,6 +93,9 @@ impl CollectionRequest for DnsRequest {
             "resolver": self.resolver.identity(),
         })
     }
+    fn target(&self) -> Option<&str> {
+        Some(&self.name)
+    }
 }
 
 /// One preserved record of an RRset.
@@ -409,6 +412,9 @@ impl CollectionRequest for DnsSetRequest {
             "rclass": self.rclass,
             "resolver": self.resolver.identity(),
         })
+    }
+    fn target(&self) -> Option<&str> {
+        Some(&self.name)
     }
 }
 

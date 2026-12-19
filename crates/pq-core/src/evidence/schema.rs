@@ -41,6 +41,17 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         1_796_635_200,
         &[Step::Sql(include_str!("migrations/1796635200.sql"))],
     ),
+    (
+        1_797_689_853,
+        &[
+            Step::AddColumnIfAbsent {
+                table: "collections",
+                column: "target",
+                ddl: "ALTER TABLE collections ADD COLUMN target TEXT;",
+            },
+            Step::Sql(include_str!("migrations/1797689853.sql")),
+        ],
+    ),
 ];
 
 /// **Low-level seam.** Apply the store's versioned migrations to a raw
@@ -111,6 +122,52 @@ mod tests {
                 "scans",
             ]
         );
+    }
+
+    #[test]
+    fn collections_target_backfills_from_params() {
+        let conn = Connection::open_in_memory().unwrap();
+        migrations::apply(&conn, "schema_migrations", &MIGRATIONS[..MIGRATIONS.len() - 1]).unwrap();
+        for (n, kind, params) in [
+            (1i64, "ct-db", r#"{"domain":"tenis.pl"}"#),
+            (2, "ct", r#"{"subject":"tenis.pl","exclude_expired":true}"#),
+            (3, "http", r#"{"url":"https://tenis.pl/"}"#),
+            (4, "rdap-bootstrap", r#"{"family":6}"#),
+        ] {
+            let mut key = vec![0u8; 32];
+            key[0] = n as u8;
+            conn.execute(
+                "INSERT INTO collections (collection_key, kind, params) VALUES (?1, ?2, ?3)",
+                rusqlite::params![key, kind, params],
+            )
+            .unwrap();
+        }
+        migrate(&conn).unwrap();
+        let targets: Vec<(String, Option<String>)> = conn
+            .prepare("SELECT kind, target FROM collections ORDER BY id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            targets,
+            [
+                ("ct-db".into(), Some("tenis.pl".into())),
+                ("ct".into(), Some("tenis.pl".into())),
+                ("http".into(), Some("https://tenis.pl/".into())),
+                ("rdap-bootstrap".into(), None),
+            ]
+        );
+        let used: bool = conn
+            .query_row(
+                "SELECT COUNT(*) FROM pragma_index_list('collections') WHERE name = 'idx_collections_kind_target'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .unwrap()
+            > 0;
+        assert!(used, "target index exists after migration");
     }
 
     /// A genuine pre-epoch store: schema fully built, journal keyed by

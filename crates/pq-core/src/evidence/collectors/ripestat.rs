@@ -76,6 +76,9 @@ impl CollectionRequest for RipestatRequest {
             "query_time": self.query_time.map(|t| t.to_rfc3339()),
         })
     }
+    fn target(&self) -> Option<&str> {
+        Some(&self.resource)
+    }
 }
 
 pub const RIPESTAT_DATA_URL: &str = "https://stat.ripe.net/data/";

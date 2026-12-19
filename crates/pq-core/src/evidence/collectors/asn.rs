@@ -45,6 +45,9 @@ impl CollectionRequest for AsnRequest {
     fn stored_params(&self) -> serde_json::Value {
         serde_json::json!({ "endpoint": "network-info", "resource": self.resource })
     }
+    fn target(&self) -> Option<&str> {
+        Some(&self.resource)
+    }
 }
 
 /// The ASN collector: the RIPEstat data API pinned to `network-info`.

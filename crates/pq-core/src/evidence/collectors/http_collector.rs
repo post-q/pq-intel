@@ -290,6 +290,9 @@ impl CollectionRequest for HttpRequest_ {
             "body_hash": self.body.as_ref().map(|b| crate::evidence::key::hex(&digest32(b))),
         })
     }
+    fn target(&self) -> Option<&str> {
+        Some(&self.url)
+    }
 }
 
 #[cfg(test)]
