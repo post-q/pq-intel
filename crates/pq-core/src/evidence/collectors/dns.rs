@@ -295,7 +295,7 @@ impl DnsCollector {
                 message: format!("bad name: {e}"),
             }
         })?;
-        query.add_query(hickory_proto::op::Query::query(name, RecordType::from(rtype)));
+        query.add_query(hickory_proto::op::Query::query(name, rtype));
         let response = self
             .transport
             .exchange(resolver, &query)
