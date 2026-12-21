@@ -471,7 +471,7 @@ mod tests {
                     not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
                     not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
                     key_name: None,
-                curve: None,
+                    curve: None,
                 }),
                 rdap: Some(crate::model::RdapEvidence {
                     netname: "ALLEGRO-NET".to_string(),
@@ -542,7 +542,7 @@ mod tests {
                     not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
                     not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
                     key_name: None,
-                curve: None,
+                    curve: None,
                 }),
                 ..Default::default()
             },

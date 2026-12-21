@@ -898,7 +898,7 @@ pub fn fixture() -> DomainReport {
             not_before: chrono::DateTime::<chrono::Utc>::MIN_UTC,
             not_after: chrono::DateTime::<chrono::Utc>::MAX_UTC,
             key_name: None,
-                curve: None,
+            curve: None,
         }),
         http: Some(HttpEvidence {
             header: "X-Akamai-Request-ID".to_string(),

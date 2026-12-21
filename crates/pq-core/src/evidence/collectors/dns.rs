@@ -289,12 +289,11 @@ impl DnsCollector {
     ) -> Result<DnsAnswer, CollectionError> {
         let mut query = Message::new();
         query.set_recursion_desired(true);
-        let name = hickory_proto::rr::Name::from_utf8(name).map_err(|e| {
-            CollectionError::Error {
+        let name =
+            hickory_proto::rr::Name::from_utf8(name).map_err(|e| CollectionError::Error {
                 native: None,
                 message: format!("bad name: {e}"),
-            }
-        })?;
+            })?;
         query.add_query(hickory_proto::op::Query::query(name, rtype));
         let response = self
             .transport
@@ -372,11 +371,7 @@ pub struct DnsSetRequest {
 }
 
 impl DnsSetRequest {
-    pub fn new(
-        name: &str,
-        resolver: ResolverId,
-        types: &[DnsRecordType],
-    ) -> Result<Self> {
+    pub fn new(name: &str, resolver: ResolverId, types: &[DnsRecordType]) -> Result<Self> {
         let mut rtypes: Vec<DnsRecordType> = types.to_vec();
         rtypes.sort_by_key(|t| u16::from(*t));
         rtypes.dedup();
@@ -437,16 +432,16 @@ impl Collector for DnsSetCollector {
             Some(_) => {
                 let answer = asker.ask(&req.name, DnsRecordType::A, &req.resolver)?;
                 if answer.rcode == ResponseCode::NXDomain.to_string() {
-                    let mut raw = RawObservation::success(serde_json::to_value(&answer)
-                        .map_err(|e| CollectionError::Error {
-                            native: None,
-                            message: format!("dns metadata: {e}"),
+                    let mut raw =
+                        RawObservation::success(serde_json::to_value(&answer).map_err(|e| {
+                            CollectionError::Error {
+                                native: None,
+                                message: format!("dns metadata: {e}"),
+                            }
                         })?);
                     raw.status = ObservationStatus::NotFound;
                     raw.native_status = Some(format!("dns:{}", answer.rcode));
-                    raw.fresh_hint = answer
-                        .negative_ttl
-                        .map(|t| Duration::from_secs(t as u64));
+                    raw.fresh_hint = answer.negative_ttl.map(|t| Duration::from_secs(t as u64));
                     raw.policy_name = Some("negative".into());
                     return Ok(raw);
                 }
@@ -676,10 +671,7 @@ mod tests {
         m.set_message_type(MessageType::Response);
         m.set_op_code(OpCode::Query);
         m.set_response_code(ResponseCode::NoError);
-        m.add_query(Query::query(
-            Name::from_utf8(name).unwrap(),
-            RecordType::A,
-        ));
+        m.add_query(Query::query(Name::from_utf8(name).unwrap(), RecordType::A));
         m.add_answer(Record::from_rdata(
             Name::from_utf8(name).unwrap(),
             ttl,
@@ -694,10 +686,7 @@ mod tests {
         m.set_message_type(MessageType::Response);
         m.set_op_code(OpCode::Query);
         m.set_response_code(ResponseCode::NoError);
-        m.add_query(Query::query(
-            Name::from_utf8(name).unwrap(),
-            rtype,
-        ));
+        m.add_query(Query::query(Name::from_utf8(name).unwrap(), rtype));
         m
     }
 
@@ -754,12 +743,30 @@ mod tests {
     #[test]
     fn dns_set_merges_the_capture_set_into_one_observation() {
         let canned = CannedDnsTransport::new(vec![
-            (("gov.pl".into(), u16::from(RecordType::A)), canned_a("gov.pl", "93.184.216.34", 300)),
-            (("gov.pl".into(), u16::from(RecordType::TXT)), canned_txt("gov.pl", "v=spf1 -all")),
-            (("gov.pl".into(), u16::from(RecordType::AAAA)), canned_nodata("gov.pl", RecordType::AAAA)),
-            (("gov.pl".into(), u16::from(RecordType::CNAME)), canned_nodata("gov.pl", RecordType::CNAME)),
-            (("gov.pl".into(), u16::from(RecordType::MX)), canned_nodata("gov.pl", RecordType::MX)),
-            (("gov.pl".into(), u16::from(RecordType::NS)), canned_nodata("gov.pl", RecordType::NS)),
+            (
+                ("gov.pl".into(), u16::from(RecordType::A)),
+                canned_a("gov.pl", "93.184.216.34", 300),
+            ),
+            (
+                ("gov.pl".into(), u16::from(RecordType::TXT)),
+                canned_txt("gov.pl", "v=spf1 -all"),
+            ),
+            (
+                ("gov.pl".into(), u16::from(RecordType::AAAA)),
+                canned_nodata("gov.pl", RecordType::AAAA),
+            ),
+            (
+                ("gov.pl".into(), u16::from(RecordType::CNAME)),
+                canned_nodata("gov.pl", RecordType::CNAME),
+            ),
+            (
+                ("gov.pl".into(), u16::from(RecordType::MX)),
+                canned_nodata("gov.pl", RecordType::MX),
+            ),
+            (
+                ("gov.pl".into(), u16::from(RecordType::NS)),
+                canned_nodata("gov.pl", RecordType::NS),
+            ),
         ]);
         let canned = Arc::new(canned);
         let collector = DnsSetCollector::new(canned.clone());

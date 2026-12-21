@@ -127,7 +127,12 @@ mod tests {
     #[test]
     fn collections_target_backfills_from_params() {
         let conn = Connection::open_in_memory().unwrap();
-        migrations::apply(&conn, "schema_migrations", &MIGRATIONS[..MIGRATIONS.len() - 1]).unwrap();
+        migrations::apply(
+            &conn,
+            "schema_migrations",
+            &MIGRATIONS[..MIGRATIONS.len() - 1],
+        )
+        .unwrap();
         for (n, kind, params) in [
             (1i64, "ct-db", r#"{"domain":"tenis.pl"}"#),
             (2, "ct", r#"{"subject":"tenis.pl","exclude_expired":true}"#),

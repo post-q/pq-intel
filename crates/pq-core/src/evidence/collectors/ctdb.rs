@@ -451,7 +451,9 @@ impl Collector for CtdbCollector {
                         content_type: "application/json; role=certwatch-chains".into(),
                     });
                 }
-                Err(e) => tracing::warn!(error = %e, "ct: cert chain serialization failed; snapshot kept"),
+                Err(e) => {
+                    tracing::warn!(error = %e, "ct: cert chain serialization failed; snapshot kept")
+                }
             },
             Ok(_) => {}
             Err(e) => tracing::warn!(
