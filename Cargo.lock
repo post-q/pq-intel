@@ -1321,7 +1321,7 @@ dependencies = [
 
 [[package]]
 name = "pq-core"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "blake3",
  "chrono",
@@ -1347,7 +1347,7 @@ dependencies = [
 
 [[package]]
 name = "pq-map"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "chrono",
  "futures",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "pq-pulse"
-version = "0.10.0"
+version = "0.11.0"
 dependencies = [
  "chrono",
  "clap",
