@@ -173,7 +173,7 @@ impl Session {
         }
     }
 
-    /// Run `sql` with retry/backoff; `what` labels the eprintln trail.
+    /// Run `sql` with retry/backoff; `what` labels the journal trail.
     pub async fn query_with_retries(
         &mut self,
         sql: &str,
@@ -182,35 +182,56 @@ impl Session {
     ) -> Result<Vec<SimpleQueryMessage>, String> {
         let mut last_error = String::from("not attempted");
         for attempt in 1..=cfg.retries {
-            eprintln!(
-                "CT: querying {what} at {}:{} (attempt {attempt}/{})",
-                cfg.host, cfg.port, cfg.retries
-            );
+            if attempt == 1 {
+                tracing::debug!(
+                    what,
+                    host = %cfg.host,
+                    port = cfg.port,
+                    "ct: querying"
+                );
+            } else {
+                tracing::warn!(
+                    what,
+                    attempt,
+                    retries = cfg.retries,
+                    error = %last_error,
+                    "ct: retrying crt.sh query"
+                );
+            }
             match self.simple_query_checked(sql, cfg).await {
                 Ok(messages) => return Ok(messages),
                 Err(e) => {
                     last_error = e;
                     if attempt < cfg.retries {
                         let delay = db_backoff_secs(attempt, cfg.retry_delay);
-                        eprintln!(
-                            "CT: {last_error}; re-running this query in {delay}s \
-                             (attempt {attempt}/{} failed)",
-                            cfg.retries
+                        tracing::warn!(
+                            what,
+                            attempt,
+                            retries = cfg.retries,
+                            delay_secs = delay,
+                            error = %last_error,
+                            "ct: query attempt failed; re-running after the delay"
                         );
                         tokio::time::sleep(Duration::from_secs(delay)).await;
                     }
                 }
             }
         }
-        eprintln!("CT: {what} unreachable after {} attempts", cfg.retries);
+        tracing::warn!(
+            what,
+            retries = cfg.retries,
+            error = %last_error,
+            "ct: crt.sh query unreachable after all attempts"
+        );
         Err(last_error)
     }
 
     async fn ensure_connected(&mut self, cfg: &CertwatchConfig) -> Result<&Client, String> {
         if self.client.is_none() {
-            eprintln!(
-                "CT: connecting to certwatch DB at {}:{}",
-                cfg.host, cfg.port
+            tracing::debug!(
+                host = %cfg.host,
+                port = cfg.port,
+                "ct: connecting to the certwatch DB"
             );
             let connect = tokio_postgres::connect(&self.conninfo, NoTls);
             let (client, connection) = tokio::time::timeout(cfg.connect_timeout, connect)
@@ -219,7 +240,7 @@ impl Session {
                 .map_err(db_err)?;
             self.drive = Some(tokio::spawn(async move {
                 if let Err(e) = connection.await {
-                    eprintln!("CT: db connection dropped: {}", db_err(e));
+                    tracing::debug!(error = %db_err(e), "ct: db connection dropped");
                 }
             }));
             self.client = Some(client);
@@ -430,12 +451,13 @@ impl Collector for CtdbCollector {
                         content_type: "application/json; role=certwatch-chains".into(),
                     });
                 }
-                Err(e) => eprintln!("CT: serialize chains: {e}"),
+                Err(e) => tracing::warn!(error = %e, "ct: cert chain serialization failed; snapshot kept"),
             },
             Ok(_) => {}
-            Err(e) => eprintln!(
-                "CT: chain walk failed for {} ({e}); snapshot kept, retries next crawl",
-                req.domain
+            Err(e) => tracing::warn!(
+                domain = %req.domain,
+                error = %e,
+                "ct: chain walk failed; snapshot kept, re-verified next crawl"
             ),
         }
         Ok(observation)
