@@ -72,6 +72,7 @@ impl Scan {
             req.target(),
             &req.stored_params(),
             &raw,
+            observed_at,
             fresh_until,
             Some(&policy),
         )?;
@@ -186,6 +187,7 @@ impl Scan {
                         req.target(),
                         &req.stored_params(),
                         &raw,
+                        observed_at,
                         fresh_until,
                         Some(&ingest_policy),
                     )?;
@@ -215,6 +217,7 @@ impl Scan {
                         req.target(),
                         &req.stored_params(),
                         &raw,
+                        now_secs(),
                         None,
                         Some(&policy),
                     )?;

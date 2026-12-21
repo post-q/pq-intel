@@ -331,6 +331,7 @@ impl Store {
         target: Option<&str>,
         params: &serde_json::Value,
         raw: &RawObservation,
+        observed_at: i64,
         fresh_until: Option<i64>,
         policy: Option<&Policy>,
     ) -> Result<StoredObservation> {
@@ -369,7 +370,6 @@ impl Store {
                 )?;
                 id
             };
-            let now = now_secs();
             conn.execute(
                 "INSERT INTO observations (collection_id, scan_id, status, native_status, observed_at, source_time, fresh_until, metadata)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
@@ -378,7 +378,7 @@ impl Store {
                     scan_id,
                     raw.status.as_str(),
                     raw.native_status,
-                    now,
+                    observed_at,
                     raw.source_time.map(|t| t.timestamp()),
                     fresh_until,
                     raw.metadata.to_string(),
@@ -408,7 +408,7 @@ impl Store {
                 kind: kind.to_string(),
                 status: raw.status,
                 native_status: raw.native_status.clone(),
-                observed_at: now,
+                observed_at,
                 source_time: raw.source_time.map(|t| t.timestamp()),
                 fresh_until,
                 metadata: raw.metadata.clone(),
