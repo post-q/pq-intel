@@ -1,43 +1,114 @@
 # Changelog
-## 0.11.0 - 2026-12-21
+## pq-pulse-v0.11.0 - 2026-12-21
 
 ### Bug Fixes
 - Fall back to plain HTTP for sector page signals
 - Always emit tls.cert_issue, null for acceptable chains
 - Land max_age call-site swap and TLS fixture fields
+- Collect RDAP bootstrap live when no usable copy is stored
+- Seed ct-chain refresh policy, clearer CT query logs, exclusive output modes
 - Serve real IANA bootstrap JSON in canned HTTP
+- Chain walk rides the ct-db crawl, standalone ct-chain collector removed
+- Chain walk per distinct certificate, matching the read side
 - Pin basal-2.0-max
+- Empty certwatch answer is a success; connect retries in the query loop
+- Drop redundant RecordType conversion in the query builder
+- One clock read per observation row
 
 ### Features
 - Classify TLS certificate rejection reasons
 - TLS certificate validity, cached-evidence honesty, --fresh
+- Cert-only modes skip DNS, resolution and probing
 - Report leaf certificate facts in text and JSON
 - Report leaf certificate curve name
 - Pin basal-3.0-max; read the front detail error field
+- One merged collection per domain (A-first, NXDOMAIN short-circuit)
+- Target as a plain column; empty certwatch answer is not_found
+- Route the collector trail through tracing (debug progress, warn retries)
+
+### Miscellaneous Tasks
+- Release
 
 ### Styling
+- Collapse matches! to satisfy cargo fmt
 - Apply rustfmt across the workspace
 
 ## pq-pulse-v0.10.0 - 2026-12-04
 
+### Bug Fixes
+- One connect budget for the whole address list
+- Land date-shard cutover edits missed by 64960a2
+- Acceptance fixture builds TlsConnectError::Timeout as struct variant
+
 ### Features
+- Content-addressing and identity digests move to BLAKE3
+- Date-sharded layout - STORE/YYYY/MM/DD/hash.zst
 - Adopt 14-category taxonomy for semantic reasoning
 
 ### Miscellaneous Tasks
+- Lockfile for blake3
 - Release
+
+### Performance
+- Refresh planner statistics at store open
+
+### Refactoring
+- Digest32 helper, doc pass, canonicalization v2
+- Finish date-shard cutover (day_dir, meta_from_row removal, 3-arg path_for tests)
+
+### Styling
+- Apply cargo fmt to artifact store and tls connector
 
 ## pq-pulse-v0.9.0 - 2026-11-27
 
+### Bug Fixes
+- Adopt pre-epoch version-keyed ledgers by rebuilding the journal
+- A refused connect is an answer, not an error
+
+### Documentation
+- Extend the no-reinvented-wheels amendment to the moved tls/dns logic
+- Downstream wording in collector comments
+- The port sweep policy table is data
+- Asn capture kind in the store's collector inventory (v1.2)
+
+### Features
+- Port sweep policy as yaml data
+- --port-policy flag for the ports capture
+- Asn capture kind - per-IP registration facts
+- CT chain walk rides the ct-db collection on one shared connection
+- Scans.task_id as plain data (migration v4)
+- Port_family - policy-named service families for verdict substates
+
 ### Miscellaneous Tasks
 - Release
+- Release
 
-## pq-pulse-v0.8.2 - 2026-11-23
+### Refactoring
+- Promoted shared semantics out of the edge bins
+- Certwatch chain query lives beside its session
+- Openssl legacy transport and dns parsing into core
+- Epoch-versioned migrations with a shared runner
+
+### Styling
+- Rustfmt
+
+### Testing
+- Kept cert_signature_from_db coverage through the move
+
+## pq-pulse-v0.8.1 - 2026-11-23
+
+### Bug Fixes
+- Ports acceptance assertion robust to multi-address localhost
+- Hold the acceptance env lock across awaits with tokio's mutex
+- Tag-version check strips the crate prefix, not the first dash
+
+### Documentation
+- Lean README in the tools' style
 
 ### Features
 - The evidence plane — shared evidence store, collectors, pq-map, pq-pulse
 
 ### Miscellaneous Tasks
-- Release
 - Release
 
 ### Other
