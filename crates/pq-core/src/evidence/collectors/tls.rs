@@ -297,7 +297,10 @@ mod tests {
         assert_eq!(raw.native_status.as_deref(), Some("tls:TLS 1.3"));
         assert_eq!(raw.metadata["kex_group"], "X25519MLKEM768");
         assert_eq!(raw.metadata["endpoint"], "example.com:443");
-        assert_eq!(raw.metadata["handshake_sig_scheme"], "ECDSA_NISTP256_SHA256");
+        assert_eq!(
+            raw.metadata["handshake_sig_scheme"],
+            "ECDSA_NISTP256_SHA256"
+        );
         assert_eq!(raw.metadata["cert_sig_alg"], "ecdsa-with-SHA256");
         assert_eq!(raw.artifacts.len(), 2);
         assert_eq!(raw.artifacts[0].role, "leaf_certificate");

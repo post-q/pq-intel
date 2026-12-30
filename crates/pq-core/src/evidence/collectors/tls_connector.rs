@@ -299,8 +299,12 @@ impl RustlsConnector {
             stream.conn.complete_io(&mut stream.sock).map_err(io_err)?;
         }
         let scheme = verifier.handshake_sig_scheme.lock().unwrap().clone();
-        let mut facts =
-            facts_from_conn(&stream.conn, &mut verifier.chain.lock().unwrap(), sni, scheme);
+        let mut facts = facts_from_conn(
+            &stream.conn,
+            &mut verifier.chain.lock().unwrap(),
+            sni,
+            scheme,
+        );
         facts.cert_issue = verifier.cert_issue.lock().unwrap().clone();
         Ok(TlsUpgradedSession { facts, stream })
     }
