@@ -80,7 +80,11 @@ pub fn connect_over_stream(
         kex_group: String::new(),
         alpn_negotiated: None,
         sni_used: host.to_string(),
+        cert_sig_alg: chain
+            .first()
+            .and_then(|der| crate::x509::sig_alg_from_der(der)),
         chain,
         cert_issue: None,
+        handshake_sig_scheme: None,
     })
 }

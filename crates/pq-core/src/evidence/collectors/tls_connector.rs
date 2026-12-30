@@ -53,6 +53,14 @@ pub struct TlsSessionFacts {
     /// `None` when the chain is acceptable. Captured, not enforced —
     /// the probe observes the endpoint regardless of its certificate.
     pub cert_issue: Option<String>,
+    /// Signature scheme the server signed the handshake message with
+    /// (CertificateVerify in TLS 1.3, ServerKeyExchange in TLS 1.2),
+    /// rustls name e.g. `ECDSA_NISTP256_SHA256`; `None` when the
+    /// handshake carried no signed message.
+    pub handshake_sig_scheme: Option<String>,
+    /// X.509 signatureAlgorithm of the served leaf certificate, e.g.
+    /// `sha256WithRSAEncryption`, `ecdsa-with-SHA256`.
+    pub cert_sig_alg: Option<String>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -110,6 +118,10 @@ pub trait TlsConnector: Send + Sync {
 pub struct ChainCapturingVerifier {
     chain: std::sync::Mutex<Vec<Vec<u8>>>,
     cert_issue: std::sync::Mutex<Option<String>>,
+    /// The scheme the server signed the handshake message with; captured
+    /// in the verify_tls1{2,3}_signature callbacks where rustls hands us
+    /// the DigitallySignedStruct.
+    handshake_sig_scheme: std::sync::Mutex<Option<String>>,
     /// Real WebPKI validation, used to CLASSIFY (not enforce) the
     /// rejection reason. `None` only if the verifier could not be built.
     pki: Option<Arc<rustls::client::WebPkiServerVerifier>>,
@@ -130,6 +142,7 @@ impl ChainCapturingVerifier {
         Self {
             chain: std::sync::Mutex::new(vec![]),
             cert_issue: std::sync::Mutex::new(None),
+            handshake_sig_scheme: std::sync::Mutex::new(None),
             pki,
             crypto_provider,
         }
@@ -178,6 +191,7 @@ impl ServerCertVerifier for ChainCapturingVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        *self.handshake_sig_scheme.lock().unwrap() = Some(format!("{:?}", dss.scheme));
         verify_tls12_signature(
             message,
             cert,
@@ -192,6 +206,7 @@ impl ServerCertVerifier for ChainCapturingVerifier {
         cert: &CertificateDer<'_>,
         dss: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        *self.handshake_sig_scheme.lock().unwrap() = Some(format!("{:?}", dss.scheme));
         verify_tls13_signature(
             message,
             cert,
@@ -283,7 +298,9 @@ impl RustlsConnector {
         while stream.conn.is_handshaking() {
             stream.conn.complete_io(&mut stream.sock).map_err(io_err)?;
         }
-        let mut facts = facts_from_conn(&stream.conn, &mut verifier.chain.lock().unwrap(), sni);
+        let scheme = verifier.handshake_sig_scheme.lock().unwrap().clone();
+        let mut facts =
+            facts_from_conn(&stream.conn, &mut verifier.chain.lock().unwrap(), sni, scheme);
         facts.cert_issue = verifier.cert_issue.lock().unwrap().clone();
         Ok(TlsUpgradedSession { facts, stream })
     }
@@ -315,6 +332,7 @@ fn facts_from_conn(
     conn: &ClientConnection,
     chain: &mut Vec<Vec<u8>>,
     sni: &str,
+    handshake_sig_scheme: Option<String>,
 ) -> TlsSessionFacts {
     let protocol_version = match conn.protocol_version() {
         Some(rustls::ProtocolVersion::TLSv1_3) => "TLS 1.3",
@@ -336,6 +354,9 @@ fn facts_from_conn(
     let alpn_negotiated = conn
         .alpn_protocol()
         .map(|p| String::from_utf8_lossy(p).to_string());
+    let cert_sig_alg = chain
+        .first()
+        .and_then(|der| crate::x509::sig_alg_from_der(der));
     let chain = std::mem::take(chain);
     TlsSessionFacts {
         protocol_version,
@@ -345,6 +366,8 @@ fn facts_from_conn(
         sni_used: sni.to_string(),
         chain,
         cert_issue: None,
+        handshake_sig_scheme,
+        cert_sig_alg,
     }
 }
 
@@ -428,7 +451,8 @@ impl TlsConnector for RustlsConnector {
         }
 
         let mut chain = std::mem::take(&mut *verifier.chain.lock().unwrap());
-        let mut facts = facts_from_conn(&conn, &mut chain, &sni);
+        let scheme = verifier.handshake_sig_scheme.lock().unwrap().clone();
+        let mut facts = facts_from_conn(&conn, &mut chain, &sni, scheme);
         facts.cert_issue = verifier.cert_issue.lock().unwrap().clone();
         Ok(facts)
     }

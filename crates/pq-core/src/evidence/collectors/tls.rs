@@ -41,6 +41,8 @@ pub fn session_to_observation(
         "sni": facts.sni_used,
         "chain_len": facts.chain.len(),
         "cert_issue": facts.cert_issue,
+        "handshake_sig_scheme": facts.handshake_sig_scheme,
+        "cert_sig_alg": facts.cert_sig_alg,
     }));
     raw.native_status = Some(format!("tls:{}", facts.protocol_version));
     let mut chain = facts.chain.iter();
@@ -115,6 +117,8 @@ impl Collector for TlsCollector {
                         .to_string(),
                     chain: vec![],
                     cert_issue: None,
+                    handshake_sig_scheme: None,
+                    cert_sig_alg: None,
                 },
             });
         }
@@ -147,6 +151,17 @@ pub struct TlsMetadata {
     /// key entirely, which decodes to `None` (acceptable chain).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert_issue: Option<String>,
+    /// Signature scheme the server signed the handshake message with
+    /// (`CertificateVerify` in TLS 1.3, `ServerKeyExchange` in TLS 1.2),
+    /// rustls name e.g. `ECDSA_NISTP256_SHA256`; older stored rows lack
+    /// the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handshake_sig_scheme: Option<String>,
+    /// X.509 `signatureAlgorithm` of the served leaf certificate,
+    /// e.g. `sha256WithRSAEncryption`, `ecdsa-with-SHA256`; older stored
+    /// rows lack the key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cert_sig_alg: Option<String>,
 }
 
 pub fn session_from_metadata(metadata: &serde_json::Value) -> Result<TlsSessionFacts> {
@@ -159,6 +174,8 @@ pub fn session_from_metadata(metadata: &serde_json::Value) -> Result<TlsSessionF
         sni_used: meta.sni,
         chain: vec![],
         cert_issue: meta.cert_issue,
+        handshake_sig_scheme: meta.handshake_sig_scheme,
+        cert_sig_alg: meta.cert_sig_alg,
     })
 }
 
@@ -265,6 +282,8 @@ mod tests {
             sni_used: "example.com".into(),
             chain: vec![b"leaf-der".to_vec(), b"inter-der".to_vec()],
             cert_issue: None,
+            handshake_sig_scheme: Some("ECDSA_NISTP256_SHA256".into()),
+            cert_sig_alg: Some("ecdsa-with-SHA256".into()),
         }
     }
 
@@ -278,6 +297,8 @@ mod tests {
         assert_eq!(raw.native_status.as_deref(), Some("tls:TLS 1.3"));
         assert_eq!(raw.metadata["kex_group"], "X25519MLKEM768");
         assert_eq!(raw.metadata["endpoint"], "example.com:443");
+        assert_eq!(raw.metadata["handshake_sig_scheme"], "ECDSA_NISTP256_SHA256");
+        assert_eq!(raw.metadata["cert_sig_alg"], "ecdsa-with-SHA256");
         assert_eq!(raw.artifacts.len(), 2);
         assert_eq!(raw.artifacts[0].role, "leaf_certificate");
         assert_eq!(raw.artifacts[0].bytes, b"leaf-der");
