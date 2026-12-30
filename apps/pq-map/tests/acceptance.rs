@@ -134,6 +134,8 @@ impl TlsConnector for CountingTls {
             sni_used: "example.com".into(),
             chain: vec![leaf_der()],
             cert_issue: None,
+            handshake_sig_scheme: None,
+            cert_sig_alg: None,
         })
     }
 }
